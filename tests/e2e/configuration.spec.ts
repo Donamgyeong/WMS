@@ -16,13 +16,13 @@ async function login(page: Page, role = "admin") {
 test("관리자가 부서·직원을 등록하고 근무지와 정책을 편집한다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 1000 });
   await login(page); await page.goto("/admin/organization");
-  await page.getByRole("region", { name: "부서 정보", exact: true }).getByRole("button", { name: "추가", exact: true }).click();
+  await page.getByRole("region", { name: "부서 정보", exact: true }).getByRole("button", { name: "부서 등록", exact: true }).click();
   const editor = page.getByRole("region", { name: "관리 데이터 편집", exact: true });
   await editor.getByLabel("부서명", { exact: true }).fill("신규 부서");
   await editor.getByRole("button", { name: "변경 저장" }).click();
   await expect(editor.getByRole("status").filter({ hasText: "저장했습니다" })).toContainText("저장했습니다");
   await page.getByRole("button", { name: "닫기", exact: true }).click();
-    await page.getByRole("region", { name: "직원 목록", exact: true }).getByRole("button", { name: "추가", exact: true }).click();
+    await page.getByRole("region", { name: "직원 목록", exact: true }).getByRole("button", { name: "직원 등록", exact: true }).click();
   await editor.getByLabel("직원 이름").fill("신규 직원"); await editor.getByLabel("직원 이메일").fill("new-ui@example.com");
   await editor.getByLabel("임시 비밀번호", { exact: true }).fill(initialPassword);
   await editor.getByRole("button", { name: "변경 저장" }).click();
@@ -35,7 +35,7 @@ test("관리자가 부서·직원을 등록하고 근무지와 정책을 편집�
   await editor.getByRole("button", { name: "변경 저장" }).click();
   await expect(editor.getByRole("alert")).toContainText("마지막 활성 관리자");
   await page.goto("/admin/settings");
-  await page.getByRole("region", { name: "근무지·접속 검증", exact: true }).getByRole("button", { name: "추가", exact: true }).click();
+  await page.getByRole("region", { name: "근무지·접속 검증", exact: true }).getByRole("button", { name: "근무지 등록", exact: true }).click();
   await page.getByRole("button", { name: "닫기", exact: true }).click();
   await page.getByRole("region", { name: "근무지·접속 검증", exact: true }).getByRole("button", { name: /수정$/ }).first().click();
   await editor.getByLabel("근무지명", { exact: true }).fill("변경 본사");
@@ -44,7 +44,7 @@ test("관리자가 부서·직원을 등록하고 근무지와 정책을 편집�
   await expect(editor.getByRole("status").filter({ hasText: "저장했습니다" })).toContainText("저장했습니다");
   await expect(page.getByRole("region", { name: "근무지·접속 검증", exact: true })).toContainText("변경 본사");
   await page.getByRole("button", { name: "닫기", exact: true }).click();
-  await page.getByRole("region", { name: "근무 정책", exact: true }).getByRole("button", { name: /수정$/ }).first().click();
+  await page.getByRole("region", { name: "근무 정책", exact: true }).getByRole("button", { name: /새 버전 만들기$/ }).first().click();
   await editor.getByLabel("정책명", { exact: true }).fill("기본");
   const start = new Date(Date.now()+86400000*3).toISOString().slice(0,10);
   await editor.getByLabel("적용 시작일").fill(start);
@@ -72,10 +72,10 @@ for (const width of [1440, 390, 320]) {
   test(`편집 폼 ${width}px 간격·버튼·한국어 역할`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await login(page); await page.goto("/admin/organization");
-  await page.getByRole("region", { name: "부서 정보", exact: true }).getByRole("button", { name: "추가", exact: true }).click();
+  await page.getByRole("region", { name: "부서 정보", exact: true }).getByRole("button", { name: "부서 등록", exact: true }).click();
     const editor = page.getByRole("region", { name: "관리 데이터 편집", exact: true });
     await page.getByRole("button", { name: "닫기", exact: true }).click();
-    await page.getByRole("region", { name: "직원 목록", exact: true }).getByRole("button", { name: "추가", exact: true }).click();
+    await page.getByRole("region", { name: "직원 목록", exact: true }).getByRole("button", { name: "직원 등록", exact: true }).click();
     await expect(editor.getByRole("heading")).toHaveCount(0);
     await expect(editor.getByRole("button", { name: "편집 데이터 새로고침" })).toHaveCount(0);
     await expect(editor.getByLabel("관리 작업")).toHaveCount(0);
@@ -106,7 +106,7 @@ for (const width of [1440, 390, 320]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `test-results/configuration-organization-${width}.png`, fullPage: true });
     await page.goto("/admin/settings");
-  await page.getByRole("region", { name: "근무지·접속 검증", exact: true }).getByRole("button", { name: "추가", exact: true }).click();
+  await page.getByRole("region", { name: "근무지·접속 검증", exact: true }).getByRole("button", { name: "근무지 등록", exact: true }).click();
     await expect(editor.getByRole("heading")).toHaveCount(0);
     await expect(editor.getByRole("button", { name: "편집 데이터 새로고침" })).toHaveCount(0);
     await expect(editor.getByLabel("관리 작업")).toHaveCount(0);
@@ -126,9 +126,10 @@ test("조직·권한은 기간 없이 현재 직원·부서를 검색한다", as
   const records = page.getByRole("region", { name: "직원 목록", exact: true });
   await expect(records).toContainText("employee");
   await page.getByRole("searchbox", { name: "이름·내용 검색" }).fill("없는직원");
+  await page.getByRole("button", { name: "조회", exact: true }).click();
   await expect(records).toContainText("조회 결과가 없습니다.");
   await page.getByRole("searchbox", { name: "이름·내용 검색" }).fill("");
-  await page.getByRole("button", { name: "다시 조회", exact: true }).click();
+  await page.getByRole("button", { name: "조회", exact: true }).click();
   await expect(records).toContainText("employee");
   await page.goto("/admin/attendance");
   await expect(page.getByLabel("시작일", { exact: true })).toBeVisible();
@@ -141,7 +142,7 @@ test("목록 검색과 편집을 분리하고 닫기·Escape로 목록에 복귀
   await expect(modal).not.toBeVisible();
   await expect(page.getByRole("region", { name: "관리 데이터 편집", exact: true })).toHaveCount(0);
   await page.getByRole("searchbox", { name: "이름·내용 검색" }).fill("employee");
-  const launch = page.getByRole("region", { name: "부서 정보", exact: true }).getByRole("button", { name: "추가", exact: true });
+  const launch = page.getByRole("region", { name: "부서 정보", exact: true }).getByRole("button", { name: "부서 등록", exact: true });
   await launch.click(); await expect(modal).toBeVisible();
   await expect(modal.getByLabel("부서명", { exact: true })).toBeVisible();
   await modal.getByRole("button", { name: "닫기", exact: true }).click();
@@ -156,7 +157,7 @@ test("지도 클릭·마커 이동·현재 위치로 근무지 좌표를 저장�
   // Stable local tile fixture keeps map interaction independent of the tile service.
   await page.route("https://tile.openstreetmap.org/**", route => route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64") }));
   await login(page); await page.goto("/admin/settings");
-  await page.getByRole("region", { name: "근무지·접속 검증", exact: true }).getByRole("button", { name: "추가", exact: true }).click();
+  await page.getByRole("region", { name: "근무지·접속 검증", exact: true }).getByRole("button", { name: "근무지 등록", exact: true }).click();
   const editor = page.getByRole("region", { name: "관리 데이터 편집", exact: true });
   const map = editor.getByRole("region", { name: "근무지 지도", exact: true });
   const save = editor.getByRole("button", { name: "변경 저장", exact: true });
@@ -185,7 +186,7 @@ test("지도 클릭·마커 이동·현재 위치로 근무지 좌표를 저장�
 });
 test("장소명 검색·결과 선택·빈 결과·실패 및 Enter 검색", async ({ page }) => {
   await login(page); await page.goto("/admin/settings");
-  await page.getByRole("region", { name: "근무지·접속 검증", exact: true }).getByRole("button", { name: "추가", exact: true }).click();
+  await page.getByRole("region", { name: "근무지·접속 검증", exact: true }).getByRole("button", { name: "근무지 등록", exact: true }).click();
   const editor = page.getByRole("region", { name: "관리 데이터 편집", exact: true });
   const placeInput = editor.getByRole("searchbox", { name: "장소명·주소 검색" });
   let calls = 0;
@@ -232,7 +233,7 @@ test("패널별 추가와 행별 수정은 해당 대상을 바로 연다", asyn
   await editor.getByRole("button", { name: "변경 저장" }).click();
   await expect(editor.getByRole("status")).toContainText("저장했습니다");
   await close(); await expect(departments).toContainText("패널 수정 부서");
-  await departments.getByRole("button", { name: "추가", exact: true }).click();
+  await departments.getByRole("button", { name: "부서 등록", exact: true }).click();
   await expect(editor.getByLabel("부서명", { exact: true })).toHaveValue("");
   await close();
   await page.getByRole("region", { name: "직원 목록", exact: true }).getByRole("button", { name: "employee 수정", exact: true }).click();
@@ -244,16 +245,16 @@ test("패널별 추가와 행별 수정은 해당 대상을 바로 연다", asyn
   await expect(page.getByRole("region", { name: "직원 목록", exact: true })).toContainText("수정 직원");
   await page.goto("/admin/settings");
   await expect(page.getByRole("button", { name: "근무 설정 편집", exact: true })).toHaveCount(0);
-  for (const title of ["근무 정책", "근무지·접속 검증", "정책 적용 이력"]) {
-    await expect(page.getByRole("region", { name: title, exact: true }).getByRole("button", { name: "추가", exact: true })).toBeVisible();
+  for (const [title, label] of [["근무 정책", "정책 만들기"], ["근무지·접속 검증", "근무지 등록"], ["정책 적용 이력", "정책 배정"]]) {
+    await expect(page.getByRole("region", { name: title, exact: true }).getByRole("button", { name: label, exact: true })).toBeVisible();
   }
   const assignments = page.getByRole("region", { name: "정책 적용 이력", exact: true });
-  await assignments.getByRole("row").filter({ hasText: "수정 직원" }).getByRole("button", { name: /수정$/ }).first().click();
+  await assignments.getByRole("row").filter({ hasText: "수정 직원" }).getByRole("button", { name: /재배정$/ }).first().click();
   await expect(editor.getByLabel("정책 배정 직원")).toHaveValue("employee");
   await expect(editor.getByLabel("배정 정책")).toHaveValue("standard");
   await expect(editor.getByLabel("적용 시작일")).toHaveValue("");
   await close();
-  await assignments.getByRole("button", { name: "추가", exact: true }).click();
+  await assignments.getByRole("button", { name: "정책 배정", exact: true }).click();
   await expect(editor.getByLabel("정책 배정 직원")).toHaveValue("");
 });
 

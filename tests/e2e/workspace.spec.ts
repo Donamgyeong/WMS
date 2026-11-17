@@ -24,7 +24,7 @@ for (const width of [1440, 1024, 390, 320]) {
         if (route.key === "admin-corrections") await expect(page.getByRole("region", { name: "정정 요청 목록", exact: true })).toBeVisible();
         else await expect(page.getByText(/실제 DB 조회/)).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        if (route.key !== area && route.key !== "admin-corrections") await expect(page.getByRole("region", { name: "미구현 기능", exact: true })).toBeVisible();
+        if (route.key !== area && route.key !== "admin-corrections") await expect(page.getByLabel("미구현 기능", { exact: true })).toBeVisible();
         await expect(page.getByText(/기획 시안|김직원|12,000원/)).toHaveCount(0);
         await page.screenshot({ path: `test-results/workspace/${route.key}-${width}.png`, fullPage: true });
       }
@@ -45,8 +45,10 @@ test("부서원 실제 기록 검색·선택·원본 및 상세 페이지", asyn
   const records = page.getByRole("region", { name: "근무일별 기록", exact: true });
   await expect(records).toContainText("8시간 0분");
   await page.getByRole("searchbox", { name: "이름·내용 검색" }).fill("없는직원");
+  await page.getByRole("button", { name: "기간 조회" }).click();
   await expect(records).toContainText("조회 결과가 없습니다.");
   await page.getByRole("searchbox", { name: "이름·내용 검색" }).fill("");
+  await page.getByRole("button", { name: "기간 조회" }).click();
   await records.getByRole("button", { name: /employee.*2026-11-12 선택/ }).click();
   const events = page.getByRole("region", { name: "원본 이벤트", exact: true });
   await expect(events.getByRole("row")).toHaveCount(5);
@@ -62,6 +64,10 @@ test("관리자 실제 정책·조직·계약 조회와 조회 오류", async ({
   await expect(page.getByRole("region", { name: "직원 목록", exact: true })).toContainText("부서장");
   await page.goto("/admin/contracts");
   await expect(page.getByRole("region", { name: "미등록 항목", exact: true })).toContainText("기준일 유효 계약 없음");
+  await page.getByLabel("기준일", { exact: true }).fill("2027-01-01");
+  await page.getByRole("button", { name: "기준일 조회" }).click();
+  await expect(page.getByLabel("적용된 조회 조건")).toContainText("2027-01-01 기준");
+  await page.goto("/admin/attendance");
   await page.getByLabel("시작일", { exact: true }).fill("2027-01-01");
   await page.getByRole("button", { name: "기간 조회" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("최대 366일");
@@ -116,6 +122,7 @@ test("관리자 저장된 정산을 선택하면 근거와 미확정 금액을 �
   const list = page.getByRole('region', { name: '정산 목록 · 직원별 최신 버전', exact: true });
   await expect(list).toContainText('미확정');
   await list.getByRole('button', { name: /employee.*정산 선택/ }).click();
+  await page.getByRole("region", { name: "선택 정산", exact: true }).getByText("기술 상세 보기").last().click();
   await expect(page.getByRole('region', { name: '선택 정산', exact: true })).toContainText('stored');
   await expect(page.getByRole('region', { name: '계산 근거', exact: true })).toContainText('조회 결과가 없습니다.');
   await expect(page.getByRole('region', { name: '미구현 기능', exact: true })).toContainText('Excel');
@@ -129,6 +136,7 @@ for (const area of ["team", "admin"] as const) {
     const chart = page.getByRole("region", { name: "일별 집계", exact: true });
     await expect(chart).toHaveCount(0);
     await page.getByLabel("직원", { exact: true }).selectOption("employee");
+    await page.getByRole("button", { name: "기간 조회" }).click();
     await expect(chart).toBeVisible();
     await expect(chart.getByRole("table")).toHaveCount(0);
     await expect(chart.getByRole("list", { name: "일별 근로시간 막대그래프" })).toBeVisible();
@@ -137,6 +145,7 @@ for (const area of ["team", "admin"] as const) {
     await expect(page.getByRole("heading", { name: /선택 근무일/ })).toBeVisible();
     await expect(page.getByRole("region", { name: "원본 이벤트", exact: true })).toBeVisible();
     await page.getByLabel("직원", { exact: true }).selectOption("");
+    await page.getByRole("button", { name: "기간 조회" }).click();
     await expect(page.getByText(/실제 DB 조회/)).toBeVisible();
     await expect(chart).toHaveCount(0);
   });

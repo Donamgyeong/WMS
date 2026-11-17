@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import * as s from "@/db/schema";
 import { authorize, type Principal } from "@/modules/identity/domain";
@@ -107,12 +107,15 @@ export async function correctionInbox(actor: Principal, scope: "employee" | "adm
   const history = requests.length ? await db.select().from(s.correctionHistory).where(sql`${s.correctionHistory.requestId} in (${sql.join(requests.map(r => sql`${r.id}`), sql`, `)})`).orderBy(asc(s.correctionHistory.createdAt)) : [];
   const alerts = await db.select().from(s.notifications).where(eq(s.notifications.employeeId, actor.employeeId)).orderBy(desc(s.notifications.createdAt)).limit(100);
   const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(s.notifications).where(and(eq(s.notifications.employeeId, actor.employeeId), sql`${s.notifications.readAt} is null`));
+  const personIds = [...new Set(requests.flatMap(r => [r.employeeId, r.decidedBy]).concat(history.map(h => h.actorId)).filter((id): id is string => Boolean(id)))];
+  const people = personIds.length ? await db.select({ id: s.employees.id, name: sql<string>`coalesce(${s.employees.name}, ${s.user.name})` }).from(s.employees).innerJoin(s.user, eq(s.user.id, s.employees.userId)).where(inArray(s.employees.id, personIds)) : [];
+  const personName = (id: string | null) => people.find(p => p.id === id)?.name ?? "이름 미등록";
   const details = [];
   for (const request of requests) {
     const originals = await db.select({ id: s.attendanceEvents.id, eventType: s.attendanceEvents.eventType, occurredAt: s.attendanceEvents.occurredAt }).from(s.attendanceEvents).where(and(eq(s.attendanceEvents.workSessionId, request.sessionId), eq(s.attendanceEvents.verificationStatus, "ACCEPTED"))).orderBy(asc(s.attendanceEvents.occurredAt));
-    details.push({ ...request, originalEvents: originals });
+    details.push({ ...request, employeeName: personName(request.employeeId), decidedByName: request.decidedBy ? personName(request.decidedBy) : null, originalEvents: originals });
   }
-  return { employeeId: actor.employeeId, canApprove: scope === "admin", requests: details, sessions: events, history, notifications: alerts, unreadCount: count.n };
+  return { employeeId: actor.employeeId, canApprove: scope === "admin", requests: details, sessions: events, history: history.map(h => ({ ...h, actorName: personName(h.actorId) })), notifications: alerts, unreadCount: count.n };
 }
 export async function readNotification(actor: Principal, id: string) {
   authorize(actor);

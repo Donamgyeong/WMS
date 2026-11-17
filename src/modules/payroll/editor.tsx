@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { CompensationData } from "./service";
-export function CompensationEditor({ employees, onSaved }: { employees: { id: string; name: string; department: string }[]; onSaved: () => Promise<void> }) {
+export function CompensationEditor({ employees, onSaved, initialEmployeeId = "" }: { initialEmployeeId?: string; employees: { id: string; name: string; department: string }[]; onSaved: () => Promise<void> }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [employeeId, setEmployeeId] = useState("");
+  const [employeeId, setEmployeeId] = useState(initialEmployeeId);
   const [data, setData] = useState<CompensationData>();
   const [kind, setKind] = useState<"hourly-rates" | "contracts">("hourly-rates");
   const [previousId, setPreviousId] = useState("");
@@ -50,9 +50,9 @@ export function CompensationEditor({ employees, onSaved }: { employees: { id: st
             <label>적용 시작일<input required type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
             <label>적용 종료일 (제외)<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
             <label>{kind === "hourly-rates" ? "시급 (원)" : "고정 연장수당 (원, 미입력은 미확정)"}<input required={kind === "hourly-rates"} inputMode="decimal" pattern="[0-9]+(\.[0-9]+)?" value={amount} onChange={e => setAmount(e.target.value)} /></label>
-            {kind === "contracts" && <p>월 포괄 포함시간 960분 · 배정·차감 정책 및 법정수당 비교 정책: UNDECIDED (미정)</p>}
+            {kind === "contracts" && <p>월 포괄 포함시간 960분 · 배정·차감 정책 및 법정수당 비교 정책: 미정</p>}
             <label>등록·변경 사유<textarea required maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} /></label>
-            {from && <div className="ws-live-note"><p>저장 예정: {from} ~ {to || "무기한"} · {kind === "hourly-rates" ? "시급" : "고정 연장수당"} {amount || "미확정"}원</p>{previous && <p>기존 {previous.effectiveFrom} ~ {previous.effectiveTo ?? "무기한"} 이력의 종료일을 {from}로 변경합니다.</p>}<p>영향받는 저장 계산 {affected.length}건 (확정 {affected.filter(p => p.status === "FINALIZED").length}건). 계산 결과는 자동 갱신되지 않으며 별도 재계산·조정 검토가 필요합니다.</p></div>}
+            {from && <div className="ws-live-note"><p>저장 예정: {from} ~ {to || "무기한"} · {kind === "hourly-rates" ? "시급" : "고정 연장수당"} {amount || "미확정"}{amount ? "원" : ""}</p>{previous && <p>기존 {previous.effectiveFrom} ~ {previous.effectiveTo ?? "무기한"} 이력의 종료일을 {from}로 변경합니다.</p>}<p>영향받는 저장 계산 {affected.length}건 (확정 {affected.filter(p => p.status === "FINALIZED").length}건). 계산 결과는 자동 갱신되지 않으며 별도 재계산·조정 검토가 필요합니다.</p></div>}
             <p>종료일은 제외합니다. 계약 입력으로 정산이 확정되지 않습니다. 미확정 금액은 0원이 아닙니다.</p>
             <div className="ws-inline-actions"><button disabled={!data || busy} type="submit">{busy ? "저장 중…" : "변경 저장"}</button><button type="button" onClick={() => { setError(""); setData(undefined); setReload(n => n + 1); }}>최신 이력 다시 조회</button></div>
           </fieldset>

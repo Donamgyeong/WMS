@@ -81,7 +81,7 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     const applicableHolidays = area === "team" || query.employeeId ? holidayList.filter(h => assignments.some(a => a.assignment.calendarId === h.holiday.calendarId && a.assignment.effectiveFrom <= h.holiday.holidayDate && (!a.assignment.effectiveTo || a.assignment.effectiveTo > h.holiday.holidayDate))) : holidayList;
     add("휴일 목록", ["날짜", "이름", "종류", "캘린더", "시간대", "유급 여부", "출처"], applicableHolidays.map(({ holiday: h, calendar, timezone }) => row(h.id, [h.holidayDate, h.name, h.holidayType, calendar, timezone, h.isPaid, h.source])));
     add("직원 캘린더 배정", ["직원·부서", "캘린더", "시간대", "유효 기간"], assignments.map(a => row(a.assignment.id, [names.get(a.assignment.employeeId), a.name, a.timezone, effective(a.assignment)], { employeeId: a.assignment.employeeId })));
-    unavailable.push("휴일·개인 일정 등록·수정·삭제 UI/API", "공휴일 자동 수집", "다우오피스 휴가·반차 동기화");
+    unavailable.push("공휴일 자동 수집", "다우오피스 휴가·반차 동기화");
   } else if (key === "admin-organization") {
     const [roles, managed, deptRows] = await Promise.all([db.select().from(s.employeeRoles), db.select().from(s.managedDepartments), db.select().from(s.departments)]);
     add("직원 목록", ["직원", "사번", "부서", "계정 상태", "입사일", "퇴사일", "역할", "담당 부서"], selected.map(p => row(p.id, [p.name, p.employeeNo ?? "—", p.department, p.active ? "활성" : "비활성", p.hiredAt ?? "—", p.terminatedAt ?? "—", roles.filter(r => r.employeeId === p.id).map(r => roleLabel(r.role)).join(", "), managed.filter(m => m.employeeId === p.id).map(m => departmentList.find(d => d.id === m.departmentId)?.name ?? m.departmentId).join(", ") || "—"], { employeeId: p.id })));

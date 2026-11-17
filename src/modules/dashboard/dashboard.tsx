@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { EstimatePanel } from "@/modules/calendar/estimate-panel";
 import { AttendancePanel } from "@/modules/attendance/client";
 import { duration, type DashboardData } from "./domain";
 import styles from "./dashboard.module.css";
@@ -32,8 +33,8 @@ export function EmployeeDashboard({ name, account, denied }: Props) {
         <nav aria-label="직원 메뉴" className={styles.navigation}>
           <Link href="/me" aria-current="page">대시보드</Link>
           <Link href="/me/corrections" aria-label="정정 · 알림">정정 · 알림</Link>
-          <a href="#today-records" aria-label="내 근태">내 근태</a>
-          <a href="#upcoming" aria-label="근무 캘린더">근무 캘린더</a>
+          <Link href="/me/attendance" aria-label="내 근태">내 근태</Link>
+          <Link href="/me/calendar" aria-label="근무 캘린더">근무 캘린더</Link>
         </nav>
         <details className={styles.account}>
           <summary><span className={styles.employeeLabel}>직원 화면 · </span>{name} 님</summary>
@@ -46,7 +47,7 @@ export function EmployeeDashboard({ name, account, denied }: Props) {
         <p className={styles.subtitle}><span>{name} 님의 근무 현황입니다.　 </span><span className={styles.desktopDate}>근태 기록</span><span className={styles.mobileOnly}> · 출퇴근 기록</span></p>
         {denied && <p role="alert">접근 권한이 없습니다.</p>}
         <div className={styles.grid}>
-          <div className={`${styles.card} ${styles.work}`}><AttendancePanel onRecorded={refresh} /></div>
+          <div className={`${styles.card} ${styles.work}`}><AttendancePanel onRecorded={refresh} /><EstimatePanel revision={data?.asOf} /></div>
           <section className={`${styles.card} ${styles.week}`} aria-labelledby="week-heading">
             <h2 id="week-heading">이번 주 근로시간</h2>
             {error && <p role="alert">{error} {data && "이전 조회 결과입니다."}<button onClick={() => void refresh()}>다시 시도</button></p>}
@@ -70,7 +71,7 @@ export function EmployeeDashboard({ name, account, denied }: Props) {
             {!data ? <p>기록을 불러오는 중입니다.</p> : data.missing.length ? data.missing.map(record => <p key={record.id}>{record.date} 출근 후 미종료 · 퇴근 누락 여부를 확인하세요.</p>) : <p>이전 근무일의 미종료 기록이 없습니다.</p>}
           </section>
           <section id="upcoming" className={`${styles.card} ${styles.upcoming}`} aria-labelledby="upcoming-heading">
-            <h2 id="upcoming-heading">다가오는 일정</h2>
+            <h2 id="upcoming-heading">다가오는 일정</h2><Link href="/me/calendar">전체 캘린더 →</Link>
             <p className={styles.small}>오늘부터 14일 · 서울 시간</p>
             {!data ? <p>일정을 불러오는 중입니다.</p> : data.upcoming.length ? <ul className={styles.timeline}>{data.upcoming.map(item => <li key={item.id}><span>{item.date}</span><strong>{item.label}</strong></li>)}</ul> : <p className={styles.schedule}>등록된 일정이 없습니다.</p>}
             <hr />

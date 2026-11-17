@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { correctionInbox } from "./correction-service";
+import { displayValue } from "@/modules/workspace/management-ui";
 import { createAttendanceRequestId } from "./request-id";
 import { eventTypes, type EventType } from "./domain";
 import type { CorrectionChange } from "./correction-domain";
@@ -44,10 +45,10 @@ export function CorrectionClient({ mode = "employee" }: { mode?: "employee" | "a
     if (request.current?.key !== key) request.current = { key, id: createAttendanceRequestId() };
     void mutate("", { ...body, requestId: request.current.id });
   }
-  return <div className="ws-live"><h1>{mode === "admin" ? "근태 정정 승인" : "내 근태 정정 신청"}</h1><p>서울 시간 기준 · 원본과 이전 계산은 보존합니다. 승인 정책 미정 요청은 반영을 보류합니다.</p>
+  return <div className="ws-live"><p className="ws-live-eyebrow">{mode === "admin" ? "ADMIN WORKSPACE" : "내 근태"}</p><h1>{mode === "admin" ? "근태 정정 승인" : "내 근태 정정 신청"}</h1><p>서울 시간 기준 · 원본과 이전 계산은 보존합니다. 승인 정책 미정 요청은 반영을 보류합니다.</p>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     <section className="ws-live-card" aria-label="승인 알림"><h2>알림 · 미읽음 {data?.unreadCount ?? 0}건</h2>
-      {data?.notifications.map(n => <p key={n.id}><a href={`#request-${n.requestId}`}>{n.title}</a> · {at(n.createdAt)} {n.readAt ? "읽음" : <button disabled={busy} onClick={() => void mutate("read", { id: n.id })}>읽음 처리</button>}</p>)}
+      {data?.notifications.map(n => <p key={n.id}><a href={`#request-${n.requestId}`}>{n.title}</a> · {at(n.createdAt)} {n.readAt ? "읽음" : <button className="ws-secondary" disabled={busy} onClick={() => void mutate("read", { id: n.id })}>읽음 처리</button>}</p>)}
       {data?.notifications.length === 0 && <p>알림이 없습니다.</p>}
     </section>
     {mode === "employee" && <section className="ws-live-card"><h2>내 근태 정정 신청</h2>
@@ -64,13 +65,13 @@ export function CorrectionClient({ mode = "employee" }: { mode?: "employee" | "a
       </form>
     </section>}
     <section aria-label="정정 요청 목록"><h2>정정 요청</h2>{data?.requests.map(r => <article className="ws-live-card" id={`request-${r.id}`} key={r.id}>
-      <h3>{r.employeeId} · {at(r.createdAt)} · {r.status}</h3><p>신청 사유: {r.reason}</p>
+      <h3>{r.employeeName} · {at(r.createdAt)} · {displayValue(r.status)}</h3><p>신청 사유: {r.reason}</p>{r.decidedByName && <p>처리자: {r.decidedByName} · {r.decisionReason}</p>}
       <p>원본: {r.originalEvents.map(e => `${labels[e.eventType]} ${at(e.occurredAt)}`).join(" / ")}</p>
-      <ul>{r.changes.map((c, i) => <li key={i}>{c.operation === "ADD" ? "추가" : c.operation === "EXCLUDE" ? "제외" : "변경"} · {c.eventId ?? "새 기록"} · {c.eventType && labels[c.eventType]} {c.occurredAt && at(c.occurredAt)}</li>)}</ul>
+      <ul>{r.changes.map((c, i) => <li key={i}>{c.operation === "ADD" ? "추가" : c.operation === "EXCLUDE" ? "제외" : "변경"} · {c.eventType && labels[c.eventType]} {c.occurredAt && at(c.occurredAt)}</li>)}</ul>
       {r.status === "UNDECIDED" && <p>신청 당시 승인 정책 미정: 반려 후 정책 확정 시 다시 신청하세요.</p>}
       {r.status === "APPROVED" && <p>근로시간 반영 완료 · 임금은 관리자 재계산이 필요합니다. 확정 정산은 별도 조정 검토 대상입니다.</p>}
-      {mode === "admin" && data.canApprove && r.employeeId !== data.employeeId && ["PENDING", "UNDECIDED"].includes(r.status) && <div className="ws-live-filters"><label>처리 사유<input aria-label={`처리 사유 ${r.id}`} maxLength={2000} value={decisionReason[r.id] ?? ""} onChange={e => setDecisionReason(v => ({ ...v, [r.id]: e.target.value }))} /></label><button disabled={busy || r.status === "UNDECIDED" || !decisionReason[r.id]?.trim()} onClick={() => void mutate("decide", { id: r.id, decision: "APPROVED", reason: decisionReason[r.id] })}>승인</button><button disabled={busy || !decisionReason[r.id]?.trim()} onClick={() => void mutate("decide", { id: r.id, decision: "REJECTED", reason: decisionReason[r.id] })}>반려</button></div>}
-      {data.history.filter(h => h.requestId === r.id).map(h => <p key={h.id}>{at(h.createdAt)} · {h.action} · {h.reason}</p>)}
+      {mode === "admin" && data.canApprove && r.employeeId !== data.employeeId && ["PENDING", "UNDECIDED"].includes(r.status) && <div className="ws-live-filters"><label>처리 사유<input aria-label={`처리 사유 ${r.id}`} maxLength={2000} value={decisionReason[r.id] ?? ""} onChange={e => setDecisionReason(v => ({ ...v, [r.id]: e.target.value }))} /></label><button disabled={busy || r.status === "UNDECIDED" || !decisionReason[r.id]?.trim()} onClick={() => void mutate("decide", { id: r.id, decision: "APPROVED", reason: decisionReason[r.id] })}>승인</button><button className="ws-danger" disabled={busy || !decisionReason[r.id]?.trim()} onClick={() => void mutate("decide", { id: r.id, decision: "REJECTED", reason: decisionReason[r.id] })}>반려</button></div>}
+      {data.history.filter(h => h.requestId === r.id).map(h => <p key={h.id}>{at(h.createdAt)} · {h.actorName} · {displayValue(h.action)} · {h.reason}</p>)}
     </article>)}{data?.requests.length === 0 && <p>정정 요청이 없습니다.</p>}</section>
   </div>;
 }

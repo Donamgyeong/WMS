@@ -1,9 +1,9 @@
 "use client";
 import { useState } from "react";
 import { payrollReason } from "./reasons";
-export function PayrollCalculationEditor({ employees, onSaved }: { employees: { id: string; name: string; department: string }[]; onSaved: () => Promise<void> }) {
-  const [employeeId, setEmployeeId] = useState("");
-  const [month, setMonth] = useState(() => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }).slice(0, 7));
+export function PayrollCalculationEditor({ employees, onSaved, initialEmployeeId = "", initialMonth }: { initialEmployeeId?: string; initialMonth?: string; employees: { id: string; name: string; department: string }[]; onSaved: () => Promise<void> }) {
+  const [employeeId, setEmployeeId] = useState(initialEmployeeId);
+  const [month, setMonth] = useState(() => initialMonth ?? new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }).slice(0, 7));
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [message, setMessage] = useState("");
   async function calculate(event: React.FormEvent) {
     event.preventDefault(); if (busy) return;

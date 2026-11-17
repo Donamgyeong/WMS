@@ -24,6 +24,5 @@ export function WorkspaceScreen({ area, route, name }: {
     <main className="ws-main">
       {route.key === "admin-corrections" ? <CorrectionClient mode="admin" /> : route.key === "team" || route.key === "admin" ? <WorkspaceDashboard area={area} /> : <Suspense fallback={<p>화면을 불러오는 중입니다.</p>}><WorkspaceManagement key={route.key} area={area} route={route} /></Suspense>}
     </main>
-    {area === "admin" && <nav className="ws-payroll-links" aria-label="임금·정산 하위 메뉴"><Link href="/admin/contracts">시급·계약 관리</Link><Link href="/admin/settlements">정산 목록·상세</Link></nav>}
   </div>;
 }

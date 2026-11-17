@@ -8,7 +8,7 @@ test("모바일 정책 등록과 월 계산·멱등 저장·미확정 표시", a
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/login"); await page.getByLabel("회사 이메일").fill("admin@example.com"); await page.getByLabel("비밀번호", { exact: true }).fill(initialPassword); await page.getByRole("button", { name: "로그인", exact: true }).click(); await expect(page).toHaveURL(/\/me$/);
   await page.goto("/admin/settings");
-  await page.getByRole("region", { name: "근무 정책", exact: true }).getByRole("button", { name: /수정/ }).click();
+  await page.getByRole("region", { name: "근무 정책", exact: true }).getByRole("button", { name: /새 버전 만들기/ }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("포괄 포함시간 배정", { exact: true })).toHaveValue("CHRONOLOGICAL");
   await dialog.getByLabel("포괄 포함시간 배정", { exact: true }).selectOption("NIGHT_FIRST");
@@ -21,6 +21,7 @@ test("모바일 정책 등록과 월 계산·멱등 저장·미확정 표시", a
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await dialog.getByRole("button", { name: "닫기", exact: true }).click();
   await page.goto("/admin/settlements");
+  await page.getByRole("button", { name: "월 임금 계산", exact: true }).click();
   const editor = page.getByRole("region", { name: "월 임금 계산", exact: true });
   await editor.getByLabel("계산 직원").selectOption("employee"); await editor.getByLabel("정산월", { exact: true }).fill("2026-11");
   await editor.getByRole("button", { name: "월 임금 계산·저장" }).click(); await expect(editor.getByRole("status")).toContainText("110000원");

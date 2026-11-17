@@ -1,3 +1,4 @@
+import { parseBasePolicy, parseSettings, unresolvedSettings, PolicySettingsError } from "@/modules/policy/settings";
 import { createHash, randomUUID } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import { and, eq, sql } from "drizzle-orm";
@@ -131,6 +132,8 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
       const bounds = period(b.effectiveFrom, b.effectiveTo);
       const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
       if (bounds.effectiveFrom <= today) fail("새 정책은 내일 이후부터 적용할 수 있습니다.");
+      let settings, basePolicy;
+      try { settings = parseSettings(b.settings); basePolicy = parseBasePolicy(b); } catch (error) { if (error instanceof PolicySettingsError) fail(error.message); throw error; }
       const name = text(b.name, "정책명");
       const version = Math.max(0, ...data.policies.filter(p => p.name === name).map(p => p.version)) + 1;
       const previous = data.policies.filter(p => p.name === name && (!p.effectiveTo || p.effectiveTo > bounds.effectiveFrom));
@@ -142,7 +145,7 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
         await tx.update(s.workPolicies).set({ effectiveTo: bounds.effectiveFrom }).where(eq(s.workPolicies.id, p.id));
         for (const a of affected) await tx.update(s.employeePolicyAssignments).set({ effectiveTo: bounds.effectiveFrom }).where(eq(s.employeePolicyAssignments.id, a.id));
       }
-      await tx.insert(s.workPolicies).values({ id, name, version, ...bounds });
+      await tx.insert(s.workPolicies).values({ id, name, version, ...bounds, ...basePolicy, settings, halfDayBreakMinutes: settings.halfDayBreakMinutes, holidayMultiplier: settings.holidayMultiplier, unresolvedPolicies: unresolvedSettings(settings) });
       for (const p of previous) for (const a of data.assignments.filter(a => a.workPolicyId === p.id && a.effectiveFrom < bounds.effectiveFrom && (!a.effectiveTo || a.effectiveTo > bounds.effectiveFrom))) {
         await tx.insert(s.employeePolicyAssignments).values({ id: randomUUID(), employeeId: a.employeeId, workPolicyId: id, effectiveFrom: bounds.effectiveFrom, effectiveTo: a.effectiveTo });
       }

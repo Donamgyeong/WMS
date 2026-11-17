@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { basePolicyFields, choices, numberSettings, decimalSettings, defaultSettings } from "@/modules/policy/settings";
 import { LocationPicker } from "./location-picker";
 import { roleLabel } from "@/modules/identity/role-labels";
 import type { Configuration } from "./service";
@@ -26,7 +27,7 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
     setData(result);
-    setFields({ ...targetFields(result, request.action, request.id ?? ""), ...(request.name ? { name: request.name } : {}), ...(request.employeeId ? { employeeId: request.employeeId } : {}), ...(request.workPolicyId ? { workPolicyId: request.workPolicyId } : {}) });
+    setFields({ ...targetFields(result, request.action, request.action === "policy.create" ? request.name ?? "" : request.id ?? ""), ...(request.name ? { name: request.name } : {}), ...(request.employeeId ? { employeeId: request.employeeId } : {}), ...(request.workPolicyId ? { workPolicyId: request.workPolicyId } : {}) });
   }, [request]);
   useEffect(() => { void load().catch(e => setError(e.message)); }, [load]);
   const set = (key: string, value: string) => setFields(f => ({ ...f, [key]: value }));
@@ -40,6 +41,7 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
       body.roles = (fields.roles ?? "EMPLOYEE").split(",").filter(Boolean);
       body.departmentIds = (fields.roles ?? "EMPLOYEE").split(",").includes("MANAGER") ? (fields.departmentIds ?? "").split(",").filter(Boolean) : [];
     }
+    if (action === "policy.create") body.settings = Object.fromEntries(Object.entries(defaultSettings).map(([key, value]) => [key, fields[`policy.${key}`] ?? value]));
     if (action === "employee.status") body.active = fields.active === "true";
     if (action === "workplace.save") body.networks = (fields.networks ?? "").split(/\s+/).filter(Boolean);
     try {
@@ -71,7 +73,12 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
       {action === "employee.status" && <label>변경할 계정 상태<select required value={fields.active ?? ""} onChange={e => set("active", e.target.value)}><option value="">선택하세요</option><option value="true">활성</option><option value="false">비활성</option></select></label>}
       {action === "password.reset" && <>{input("password", "임시 비밀번호", "password", true)}<p>12~128자. 기존 세션을 종료하고 다음 로그인에서 비밀번호 변경을 요구합니다.</p></>}
       {action === "workplace.save" && <>{input("name", "근무지명", "text", true)}<LocationPicker key={fields.id ?? "new"} latitude={fields.latitude ?? ""} longitude={fields.longitude ?? ""} disabled={busy} onChange={(latitude, longitude) => setFields(f => ({ ...f, latitude, longitude }))} /><label>허용 CIDR (한 줄에 하나)<textarea value={fields.networks ?? ""} onChange={e => set("networks", e.target.value)} /></label><p>GPS 반경 100m 고정. 저장 이후 요청에 적용하며 과거 검증 증거는 보존합니다. CIDR을 비우면 PC 출퇴근이 허용되지 않습니다.</p></>}
-      {action === "policy.create" && <>{input("name", "정책명", "text", true)}<label>기존 정책에서 새 버전 생성<select value="" onChange={e => set("name", e.target.value)}><option value="">기존 정책 선택</option>{[...new Set(data.policies.map(p => p.name))].map(name => <option key={name}>{name}</option>)}</select></label><p>확정 근무 규칙으로 새 버전을 생성합니다. 08~10시 출근 · 실근로 480분 · 휴게 60분 · 반차 240분 · 배율 1.0/1.5/2.0. 미정 정책은 유지합니다. 같은 이름의 이전 정책·배정은 새 적용일에 종료하고 대상 직원 배정을 새 버전으로 이어갑니다.</p><p>전환 대상: {data.assignments.filter(a => data.policies.some(p => p.id === a.workPolicyId && p.name === fields.name) && (!a.effectiveTo || a.effectiveTo > (fields.effectiveFrom ?? ""))).map(a => people.find(p => p.id === a.employeeId)?.name ?? a.employeeId).join(", ") || "없음"} · 적용일 {fields.effectiveFrom || "미선택"}</p></>}
+      {action === "policy.create" && <>{input("name", "정책명", "text", true)}<label>기존 정책에서 새 버전 생성<select value="" onChange={e => { const policy = data.policies.filter(p => p.name === e.target.value).sort((a, b) => b.version - a.version)[0]; setFields(f => ({ ...f, name: e.target.value, ...policyFields(policy) })); }}><option value="">기존 정책 선택</option>{[...new Set(data.policies.map(p => p.name))].map(name => <option key={name}>{name}</option>)}</select></label><p>등록한 설정을 적용 시작일부터 사용합니다. 기본값은 실근로 480분 · 휴게 60분 · 반차 240분 · 배율 1.0/1.5/2.0입니다. 선택하지 않은 정책은 미정으로 유지합니다.</p>
+      {Object.entries(basePolicyFields).map(([key, definition]) => <label key={key}>{definition.label}<input name={key} type={definition.type} required min={definition.type === "number" ? 0 : undefined} max={definition.type === "number" ? 1440 : undefined} value={fields[key] ?? definition.default} onChange={e => set(key, e.target.value)} /></label>)}
+      {Object.entries(choices).map(([key, definition]) => <label key={key}>{definition.label}<select aria-label={definition.label} name={`policy.${key}`} value={fields[`policy.${key}`] ?? "UNDECIDED"} onChange={e => set(`policy.${key}`, e.target.value)}>{Object.entries(definition.options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>)}
+      {Object.entries(numberSettings).map(([key, definition]) => <label key={key}>{definition.label}<input type="number" min={definition.min} max={definition.max} step="1" name={`policy.${key}`} value={fields[`policy.${key}`] ?? ""} onChange={e => set(`policy.${key}`, e.target.value)} /></label>)}
+      {Object.entries(decimalSettings).map(([key, label]) => <label key={key}>{label}<input type="text" inputMode="decimal" name={`policy.${key}`} value={fields[`policy.${key}`] ?? ""} onChange={e => set(`policy.${key}`, e.target.value)} /></label>)}
+      <p>승인・정정 재생・공휴일 수집・알림・세금 연동은 설정 등록과 별도 기능입니다. 승인 필요 시 승인 기능이 연결될 때까지 금액 확정을 보류합니다. 같은 이름의 이전 정책과 직원 배정은 새 적용일에 전환합니다.</p><p>전환 대상: {data.assignments.filter(a => data.policies.some(p => p.id === a.workPolicyId && p.name === fields.name) && (!a.effectiveTo || a.effectiveTo > (fields.effectiveFrom ?? ""))).map(a => people.find(p => p.id === a.employeeId)?.name ?? a.employeeId).join(", ") || "없음"} · 적용일 {fields.effectiveFrom || "미선택"}</p></>}
       {action === "policy.assign" && <>{options("employeeId", "정책 배정 직원", people.filter(p => p.active), true)}{options("workPolicyId", "배정 정책", data.policies.map(p => ({ id: p.id, name: `${p.name} v${p.version} (${p.effectiveFrom}~${p.effectiveTo ?? "종료 없음"})` })), true)}<p>새 적용 시작일에 걸친 기존 배정은 해당 날짜에 종료됩니다. 새 배정 종료 후 이전 정책이 자동 복원되지 않습니다. 열린 근무와 과거 계산은 변경하지 않습니다.</p></>}
       {action.startsWith("policy.") && <>{input("effectiveFrom", "적용 시작일", "date", true)}{input("effectiveTo", "적용 종료일 (제외)", "date")}<p>내일 이후 적용만 지원합니다. 소급 변경과 자동 재계산은 제공하지 않습니다.</p></>}
       <div className="ws-config-actions"><button type="submit" disabled={busy || (action === "workplace.save" && (!fields.latitude || !fields.longitude))}>{busy ? "저장 중…" : "변경 저장"}</button></div>
@@ -82,7 +89,10 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
 
 function targetFields(data: Configuration, action: Action, id: string): Fields {
     let values: Fields = { id };
-    if (action === "department.save") {
+    if (action === "policy.create") {
+      const policy = data.policies.filter(p => p.name === id).sort((a, b) => b.version - a.version)[0];
+      values = { ...policyFields(policy), name: policy?.name ?? "" };
+    } else if (action === "department.save") {
       const d = data.departments.find(d => d.id === id);
       if (d) values = { id, name: d.name, parentId: d.parentId ?? "", managerId: d.managerId ?? "" };
     } else if (action === "workplace.save") {
@@ -96,4 +106,8 @@ function targetFields(data: Configuration, action: Action, id: string): Fields {
       if (p) values = { id, name: p.name, employeeNo: p.employeeNo ?? "", departmentId: p.departmentId ?? "", hiredAt: p.hiredAt ?? "", terminatedAt: p.terminatedAt ?? "", active: String(p.active), roles: data.roles.filter(r => r.employeeId === id).map(r => r.role).join(","), departmentIds: data.managed.filter(m => m.employeeId === id).map(m => m.departmentId).join(",") };
     }
     return values;
+}
+
+function policyFields(policy?: Configuration["policies"][number]): Fields {
+  return { ...Object.fromEntries(Object.entries(basePolicyFields).map(([key, definition]) => [key, String(policy?.[key as keyof typeof basePolicyFields] ?? definition.default)])), ...Object.fromEntries(Object.entries({ ...defaultSettings, ...policy?.settings }).map(([key, value]) => [`policy.${key}`, value === null ? "" : String(value)])) };
 }

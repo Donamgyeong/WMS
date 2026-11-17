@@ -7,6 +7,7 @@ export const teamRoutes = [
 export const adminRoutes = [
   { path: "/admin", key: "admin", title: "전체 운영 현황", label: "운영 현황" },
   { path: "/admin/attendance", key: "admin-attendance", title: "전체 근태 관리", label: "근태 관리" },
+  { path: "/admin/corrections", key: "admin-corrections", title: "근태 정정 승인", label: "정정 승인" },
   { path: "/admin/organization", key: "admin-organization", title: "조직·권한 관리", label: "조직·권한" },
   { path: "/admin/settings", key: "admin-settings", title: "근무 설정", label: "근무 설정" },
   { path: "/admin/calendar", key: "admin-calendar", title: "휴일·개인 일정", label: "휴일" },

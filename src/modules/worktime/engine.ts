@@ -1,6 +1,7 @@
+import type { PolicySettings } from "@/modules/policy/settings";
 import { nextState, workDate, type Event, type State } from "@/modules/attendance/domain";
 
-export const ENGINE_VERSION = "worktime-v1";
+export const ENGINE_VERSION = "worktime-v2";
 const MINUTE = 60_000;
 export type Segment = {
   startedAt: Date; endedAt: Date; durationMinutes: number;
@@ -9,7 +10,7 @@ export type Segment = {
 };
 export type DayContext = {
   date: string; policyId: string | null; policyVersion: number | null;
-  requiredMinutes: number | null; requiredBreakMinutes?: number | null; overtimeThresholdMinutes?: number | null; holiday: boolean | null; halfDay: boolean;
+  requiredMinutes: number | null; requiredBreakMinutes?: number | null; overtimeThresholdMinutes?: number | null; holiday: boolean | null; halfDay: boolean; halfDayPolicyEligible?: boolean; settings?: PolicySettings;
 };
 export type CalculationInput = {
   events: (Event & { verificationStatus?: string })[]; asOf: Date;
@@ -50,7 +51,7 @@ export function calculate(input: CalculationInput) {
   if (state === "ON_BREAK") reasons.add("OPEN_BREAK");
   const originDay = events[0] ? workDate(events[0].occurredAt) : null;
   const origin = input.days.find(d => d.date === originDay);
-  const requiredBreakMinutes = origin?.halfDay ? null : origin?.requiredBreakMinutes ?? null;
+  const requiredBreakMinutes = origin?.requiredBreakMinutes ?? null;
   if (state === "FINISHED" && requiredBreakMinutes !== null && breakMs < requiredBreakMinutes * MINUTE) reasons.add("BREAK_REQUIREMENT_UNMET");
   let accumulatedMs = 0;
   const segments: Segment[] = [];
@@ -64,23 +65,25 @@ export function calculate(input: CalculationInput) {
       const issues: string[] = [];
       const samePolicy = origin?.policyId != null && context?.policyId === origin.policyId && context.policyVersion === origin.policyVersion;
       const halfDay = Boolean(origin?.halfDay || context?.halfDay);
+      const halfDayResolved = origin?.halfDayPolicyEligible !== false && context?.halfDayPolicyEligible !== false && origin?.settings !== undefined && origin.settings.halfDayOvertime !== "UNDECIDED";
       const threshold = origin?.overtimeThresholdMinutes === undefined ? origin?.requiredMinutes : origin.overtimeThresholdMinutes;
       let overtime: boolean | null = null;
       if (threshold == null || !samePolicy) issues.push("POLICY_BOUNDARY_OR_MISSING");
-      else if (halfDay) issues.push("HALF_DAY_OVERTIME");
+      else if (halfDay && !halfDayResolved) issues.push("HALF_DAY_OVERTIME");
       else overtime = accumulatedMs >= threshold * MINUTE;
-      if (halfDay) issues.push("HALF_DAY_BREAK");
+      if (halfDay && requiredBreakMinutes === null) issues.push("HALF_DAY_BREAK");
       if (context?.holiday == null) issues.push("HOLIDAY_CLASSIFICATION");
+      const nightEndHour = input.nightEndHour ?? context?.settings?.nightEndHour ?? undefined;
       const hour = (cursor - startOfDay) / 3_600_000;
       let night: boolean | null;
       if (hour >= 22) night = true;
-      else if (input.nightEndHour === undefined) { night = null; issues.push("NIGHT_END_UNDECIDED"); }
-      else night = hour < input.nightEndHour;
+      else if (nightEndHour === undefined) { night = null; issues.push("NIGHT_END_UNDECIDED"); }
+      else night = hour < nightEndHour;
       const boundaries = [interval.end.getTime(), endOfDay, startOfDay + 22 * 3_600_000];
-      if (input.nightEndHour !== undefined) boundaries.push(startOfDay + input.nightEndHour * 3_600_000);
-      if (threshold != null && samePolicy && !halfDay && accumulatedMs < threshold * MINUTE) boundaries.push(cursor + threshold * MINUTE - accumulatedMs);
+      if (nightEndHour !== undefined) boundaries.push(startOfDay + nightEndHour * 3_600_000);
+      if (threshold != null && samePolicy && (!halfDay || halfDayResolved) && accumulatedMs < threshold * MINUTE) boundaries.push(cursor + threshold * MINUTE - accumulatedMs);
       const end = Math.min(...boundaries.filter(n => n > cursor));
-      if (overtime) issues.push("OVERTIME_APPROVAL_UNDECIDED");
+      if (overtime && origin?.settings?.overtimeApproval !== "NOT_REQUIRED") issues.push(origin?.settings?.overtimeApproval === "REQUIRED" ? "OVERTIME_APPROVAL_PENDING" : "OVERTIME_APPROVAL_UNDECIDED");
       issues.forEach(r => reasons.add(r));
       segments.push({ startedAt: new Date(cursor), endedAt: new Date(end), durationMinutes: (end - cursor) / MINUTE, isOvertime: overtime, isNight: night, isHolidayWork: context?.holiday ?? null, unresolvedReasons: issues });
       accumulatedMs += end - cursor;

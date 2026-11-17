@@ -187,3 +187,15 @@
 @media (max-width: 767px) { .ws-config-choice-list { grid-template-columns: minmax(0, 1fr); } }
 
 @media (max-width: 767px) { .workspace-design .ws-config-modes button { padding: 10px 4px; font-size: 12px; } }
+
+.ws-compensation-fields { border: 0; padding: 0; margin: 0; display: grid; gap: 16px; min-width: 0; }
+.ws-compensation-fields label { display: grid; gap: 6px; }
+.ws-compensation-fields input, .ws-compensation-fields select, .ws-compensation-fields textarea { width: 100%; min-width: 0; box-sizing: border-box; }
+
+.ws-compensation-fields > .ws-live-note, .ws-compensation-fields > .ws-inline-actions { grid-column: 1 / -1; }
+
+.ws-correction-form { display: grid; gap: 16px; }
+.ws-correction-form > label { display: grid; gap: 6px; }
+.workspace-design .ws-correction-form > label input, .workspace-design .ws-correction-form > label select { width: 100%; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.workspace-design .ws-correction-action { padding: 10px 16px; border-radius: 8px; background: var(--navy); color: white; justify-self: start; }
+.ws-live article { overflow-wrap: anywhere; scroll-margin-top: 20px; }

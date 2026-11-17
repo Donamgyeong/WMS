@@ -1,4 +1,6 @@
 import "server-only";
+import { replayCorrections } from "./correction-domain";
+import { correctionRequests } from "@/db/schema";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
@@ -11,10 +13,13 @@ type Db = ReturnType<typeof getDb>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 async function status(db: Db | Tx, employeeId: string, now: Date) {
   const [session] = await db.select().from(workSessions).where(and(eq(workSessions.employeeId, employeeId), eq(workSessions.calculationVersion, 1))).orderBy(desc(workSessions.workDate), desc(workSessions.calculationVersion)).limit(1);
-  // An open session survives midnight; a completed session is shown only on its work date.
-  const selected = session && (session.clockOutAt === null || session.workDate === workDate(now) || workDate(session.clockOutAt) === workDate(now)) ? session : undefined;
-  const events = selected ? await db.select().from(attendanceEvents).where(and(eq(attendanceEvents.employeeId, employeeId), eq(attendanceEvents.workSessionId, selected.id), eq(attendanceEvents.verificationStatus, "ACCEPTED"))).orderBy(asc(attendanceEvents.occurredAt), asc(attendanceEvents.recordedAt)) : [];
-  return { ...summarize(events, now), canStartNewSession: Boolean(selected?.clockOutAt && selected.workDate !== workDate(now)), workDate: selected?.workDate ?? workDate(now), clockInAt: selected?.clockInAt ?? null, sessionId: selected?.id ?? null, events, serverNow: now.toISOString(), needsReview: Boolean(selected && !selected.clockOutAt && selected.workDate !== workDate(now)) };
+  const requests = session ? await db.select().from(correctionRequests).where(and(eq(correctionRequests.sessionId, session.id), eq(correctionRequests.status, "APPROVED"))).orderBy(asc(correctionRequests.decidedAt), asc(correctionRequests.id)) : [];
+  const originals = session ? await db.select().from(attendanceEvents).where(and(eq(attendanceEvents.employeeId, employeeId), eq(attendanceEvents.workSessionId, session.id), eq(attendanceEvents.verificationStatus, "ACCEPTED"))).orderBy(asc(attendanceEvents.occurredAt), asc(attendanceEvents.recordedAt)) : [];
+  const effective = replayCorrections(originals, requests);
+  const endedAt = requests.length ? (effective.at(-1)?.eventType === "CLOCK_OUT" ? effective.at(-1)!.occurredAt : null) : session?.clockOutAt;
+  const selected = session && (!endedAt || session.workDate === workDate(now) || workDate(endedAt) === workDate(now)) ? session : undefined;
+  const events = selected ? effective : [];
+  return { ...summarize(events, now), canStartNewSession: Boolean(selected && endedAt && selected.workDate !== workDate(now)), workDate: selected?.workDate ?? workDate(now), clockInAt: selected ? events[0]?.occurredAt ?? selected.clockInAt : null, sessionId: selected?.id ?? null, events, serverNow: now.toISOString(), needsReview: Boolean(selected && !endedAt && selected.workDate !== workDate(now)) };
 }
 export async function getAttendance(employeeId: string) {
   return getDb().transaction(async tx => {

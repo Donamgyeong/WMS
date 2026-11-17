@@ -1,0 +1,115 @@
+import { beforeEach, afterAll, describe, expect, it } from "vitest";
+import { testPool, seed } from "../fixtures";
+import { seedAttendance } from "../attendance-fixtures";
+import type { Principal } from "../../src/modules/identity/domain";
+const pool = testPool(); process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+const { submitCorrection, decideCorrection, correctionInbox, readNotification } = await import("../../src/modules/attendance/correction-service");
+const { getWorktime } = await import("../../src/modules/worktime/service");
+const { getAttendance } = await import("../../src/modules/attendance/service");
+const actor = (role: "ADMIN" | "EMPLOYEE" | "MANAGER" = "EMPLOYEE"): Principal => ({ employeeId: role.toLowerCase(), userId: role.toLowerCase(), name: role, email: "test@example.com", roles: [role], departmentIds: ["d1"], mustChangePassword: false });
+const payload = () => ({ sessionId: "source", requestId: "request-1234", reason: "퇴근 누락 보완", changes: [{ operation: "ADD", eventType: "CLOCK_OUT", occurredAt: "2026-11-13T18:00:00+09:00" }] });
+const decision = (id: string, value = "APPROVED") => ({ id, decision: value, reason: "기록 확인" });
+beforeEach(async () => {
+  await seed(pool); await seedAttendance(pool);
+  await pool.query("update work_policies set settings='{\"correctionApproval\":\"REQUIRED\"}' where id='standard'");
+  await pool.query("insert into work_sessions(id,employee_id,work_date,clock_in_at,calculation_version,work_policy_id,input_snapshot,status) values('source','employee','2026-11-13','2026-11-13T09:00:00+09:00',1,'standard','{}','OPEN')");
+  await pool.query("insert into attendance_events(id,employee_id,work_session_id,event_type,occurred_at,source,verification_status,verification_evidence,request_id) values('in','employee','source','CLOCK_IN','2026-11-13T09:00:00+09:00','PC','ACCEPTED','{}','original-in')");
+});
+afterAll(async () => { await pool.end(); await (globalThis as unknown as { wmsPool?: import("pg").Pool }).wmsPool?.end(); });
+describe("근태 정정·알림 통합", () => {
+  it("관리자도 직원 화면에서는 본인 신청만 조회하고 승인 화면은 관리자만 조회한다", async () => {
+    await submitCorrection(actor(), payload());
+    const personal = await correctionInbox(actor("ADMIN"));
+    expect(personal.requests).toHaveLength(0);
+    expect(personal.canApprove).toBe(false);
+    const approvals = await correctionInbox(actor("ADMIN"), "admin");
+    expect(approvals.requests).toHaveLength(1);
+    expect(approvals.canApprove).toBe(true);
+    expect(approvals.sessions).toHaveLength(0);
+    await expect(correctionInbox(actor(), "admin")).rejects.toThrow();
+    await expect(correctionInbox(actor("MANAGER"), "admin")).rejects.toThrow();
+  });
+  it("신청·승인·계산·알림·읽음 처리를 원본 보존과 함께 완료한다", async () => {
+    const request = await submitCorrection(actor(), payload()); expect(request.status).toBe("PENDING");
+    expect((await correctionInbox(actor("ADMIN"))).unreadCount).toBe(1);
+    await decideCorrection(actor("ADMIN"), decision(request.id));
+    const report = await getWorktime(actor(), "employee", { from: "2026-11-13", to: "2026-11-14", basis: "WORK_DATE" });
+    expect(report.daily[0].actualWorkMinutes).toBe(540);
+    expect(report.sessions[0].calculation.unresolvedReasons).not.toContain("CORRECTION_REPLAY_PENDING");
+    expect((await pool.query("select * from work_sessions where calculation_version=2")).rowCount).toBe(1);
+    expect((await pool.query("select * from attendance_events")).rowCount).toBe(1);
+    expect((await getAttendance("employee")).state).toBe("NOT_STARTED");
+    const inbox = await correctionInbox(actor()); expect(inbox.unreadCount).toBe(1);
+    await readNotification(actor("MANAGER"), inbox.notifications[0].id); expect((await correctionInbox(actor())).unreadCount).toBe(1);
+    await readNotification(actor(), inbox.notifications[0].id); expect((await correctionInbox(actor())).unreadCount).toBe(0);
+    await expect(pool.query("delete from correction_history")).rejects.toThrow(/append-only/);
+    await expect(pool.query("update correction_requests set reason='changed' where id=$1", [request.id])).rejects.toThrow(/immutable/);
+  });
+  it("중복 신청·동시 승인은 중복 계산과 알림을 만들지 않는다", async () => {
+    const [a, b] = await Promise.all([submitCorrection(actor(), payload()), submitCorrection(actor(), payload())]); expect(a.id).toBe(b.id);
+    await Promise.all([decideCorrection(actor("ADMIN"), decision(a.id)), decideCorrection(actor("ADMIN"), decision(a.id))]);
+    expect((await pool.query("select * from notifications where kind='APPROVED'")).rowCount).toBe(1);
+    expect((await pool.query("select * from work_sessions where calculation_version>1")).rowCount).toBe(1);
+    await expect(submitCorrection(actor(), { ...payload(), reason: "다른 내용" })).rejects.toThrow(/요청 ID/);
+    await expect(decideCorrection(actor("ADMIN"), decision(a.id, "REJECTED"))).rejects.toThrow(/이미 처리/);
+  });
+  it("권한 없는 승인·다른 직원 세션 신청·본인 승인을 차단한다", async () => {
+    const r = await submitCorrection(actor(), payload());
+    await expect(decideCorrection(actor("MANAGER"), decision(r.id))).rejects.toThrow();
+    await expect(submitCorrection(actor("MANAGER"), payload())).rejects.toThrow(/본인의/);
+    await expect(decideCorrection({ ...actor(), roles: ["ADMIN"] }, decision(r.id))).rejects.toThrow(/본인/);
+    expect((await correctionInbox(actor("MANAGER"))).requests).toHaveLength(0);
+  });
+  it("반려는 계산하지 않고 사유와 결과 알림을 보존한다", async () => {
+    const r = await submitCorrection(actor(), payload()); await decideCorrection(actor("ADMIN"), decision(r.id, "REJECTED"));
+    expect((await pool.query("select * from work_sessions where calculation_version>1")).rowCount).toBe(0);
+    expect((await correctionInbox(actor())).requests[0].decisionReason).toBe("기록 확인");
+  });
+  it("미정 정책은 승인 불가, 승인 불필요 정책은 즉시 반영한다", async () => {
+    await pool.query("update work_policies set settings='{}'");
+    const r = await submitCorrection(actor(), payload()); expect(r.status).toBe("UNDECIDED");
+    await expect(decideCorrection(actor("ADMIN"), decision(r.id))).rejects.toThrow(/미정/);
+    await decideCorrection(actor("ADMIN"), decision(r.id, "REJECTED"));
+    await pool.query("update work_policies set settings='{\"correctionApproval\":\"NOT_REQUIRED\"}'");
+    const r2 = await submitCorrection(actor(), { ...payload(), requestId: "request-auto" }); expect(r2.status).toBe("APPROVED");
+  });
+  it("신청 이후 원본이 바뀌면 승인을 차단한다", async () => {
+    const r = await submitCorrection(actor(), payload());
+    await pool.query("insert into attendance_events(id,employee_id,work_session_id,event_type,occurred_at,source,verification_status,verification_evidence,request_id) values('break','employee','source','BREAK_START','2026-11-13T12:00:00+09:00','PC','ACCEPTED','{}','extra-break')");
+    await expect(decideCorrection(actor("ADMIN"), decision(r.id))).rejects.toThrow();
+    expect((await correctionInbox(actor())).requests[0].status).toBe("PENDING");
+  });
+  it("정정으로 월 경계를 넘으면 실제 시각 기준 다음 달에 집계한다", async () => {
+    await pool.query("update work_sessions set work_date='2026-10-31',clock_in_at='2026-10-31T23:00:00+09:00' where id='source'");
+    // Keep immutable raw events intact; use a separate October source with its own events.
+    await pool.query("TRUNCATE attendance_events CASCADE");
+    await pool.query("insert into attendance_events(id,employee_id,work_session_id,event_type,occurred_at,source,verification_status,verification_evidence,request_id) values('oct-in','employee','source','CLOCK_IN','2026-10-31T23:00:00+09:00','PC','ACCEPTED','{}','oct-original')");
+    const r = await submitCorrection(actor(), { ...payload(), changes: [{ operation: "ADD", eventType: "CLOCK_OUT", occurredAt: "2026-11-01T02:00:00+09:00" }] });
+    await decideCorrection(actor("ADMIN"), decision(r.id));
+    const report = await getWorktime(actor(), "employee", { from: "2026-11-01", to: "2026-11-02", basis: "ACTUAL_TIME" });
+    expect(report.daily[0].actualWorkMinutes).toBe(120);
+    expect(report.sessions[0].calculationVersion).toBe(2);
+  });
+  it("다른 근무 세션과 겹치는 정정을 거부하고 요청·알림을 저장하지 않는다", async () => {
+    await pool.query("insert into work_sessions(id,employee_id,work_date,clock_in_at,clock_out_at,calculation_version,work_policy_id,input_snapshot,status) values('other','employee','2026-11-14','2026-11-14T09:00:00+09:00','2026-11-14T18:00:00+09:00',1,'standard','{}','UNRESOLVED')");
+    await expect(submitCorrection(actor(), { ...payload(), changes: [{ operation: "ADD", eventType: "CLOCK_OUT", occurredAt: "2026-11-14T10:00:00+09:00" }] })).rejects.toThrow(/겹칩니다/);
+    expect((await pool.query("select * from correction_requests")).rowCount).toBe(0);
+    expect((await pool.query("select * from notifications")).rowCount).toBe(0);
+  });
+  it("임금 재계산은 승인 정정을 사용하고 이전 계산을 보존한다", async () => {
+    const { seedPayroll } = await import("../payroll-fixtures");
+    await seedPayroll(pool);
+    await pool.query("update work_policies set settings=settings || '{\"correctionApproval\":\"REQUIRED\"}'::jsonb");
+    const { getDb } = await import("../../src/db");
+    const { runPayroll } = await import("../../src/modules/payroll/calculation-service");
+    const before = await runPayroll(getDb(), actor("ADMIN"), "employee", "2026-11");
+    const r = await submitCorrection(actor(), { ...payload(), sessionId: "wage-source", changes: [{ operation: "UPDATE", eventId: "wage-source-3", eventType: "CLOCK_OUT", occurredAt: "2026-11-13T19:00:00+09:00" }] });
+    await decideCorrection(actor("ADMIN"), decision(r.id));
+    const after = await runPayroll(getDb(), actor("ADMIN"), "employee", "2026-11");
+    expect(after.calculation.calculationVersion).toBe(2);
+    expect(after.result!.actualWorkMinutes).toBe("540");
+    expect(before.calculation.totalCalculatedPay).toBe("110000");
+    expect((await pool.query("select * from payroll.payroll_calculations")).rowCount).toBe(2);
+  });
+
+});

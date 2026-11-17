@@ -5,10 +5,12 @@ Next.js App Router + TypeScript + PostgreSQL 17 + Drizzle ORM (`node-postgres`).
 ## Docker Compose 개발
 
 ```sh
-cp .env.example .env
-docker compose up --build -d
-docker compose exec app npm run db:migrate
+./scripts/bootstrap.sh
 ```
+
+Docker Desktop(Docker Compose v2 포함)과 `openssl`이 설치되어 있어야 한다. 스크립트는 누락된 `.env`를 생성하고 비어 있는 `BETTER_AUTH_SECRET`에 고유 키를 저장한다. 이미지 빌드, DB 준비 대기, 컨테이너 의존성 설치, 기존 마이그레이션 적용, 앱 시작 및 `/api/health` 확인을 순서대로 수행한다. 기존 `.env` 설정과 DB 데이터는 보존하므로 재실행할 수 있다. 마이그레이션 실패 시 앱 시작 단계로 진행하지 않으며, 이미 실행 중인 컨테이너를 자동 종료하지 않는다.
+
+관리자 계정은 자동 생성하지 않는다. 기동 후 아래 ‘인증 실행 및 계정 관리’의 명령으로 실제 관리자 계정을 생성한다. 스크립트 테스트는 `node --test scripts/bootstrap.test.mjs`로 실행한다(호스트 Node.js 필요).
 
 호스트 DB 포트는 기존 PostgreSQL과 충돌하지 않도록 `5433`을 사용한다.
 
@@ -154,3 +156,11 @@ npm run dev -- --port 3001
 ```
 
 호스트에서도 같은 LAN에서 접속하면 공인 IP 대신 사설 IP가 관측될 수 있다. 실패 안내의 실제 접속 IP와 회사 네트워크 정책을 확인해 관리자 설정에서 허용 CIDR을 등록한다. 운영에서는 원래 클라이언트 IP를 전달하는 신뢰할 수 있는 리버스 프록시와 HTTPS를 사용한다.
+
+### 정책 설정과 월 임금 계산
+
+`npm run db:migrate`로 0008까지 적용한 뒤 `/admin/settings`에서 정책 새 버전의 근무시간·배율과 포괄·반차·야간·휴일·반올림 등을 등록하고 직원을 배정한다. 정책 변경은 내일 이후부터 적용하며 과거 원본과 계산을 보존한다. `/admin/settlements`에서 직원·월을 선택해 계산한다. 시급·계약·정책 미정이나 승인 대기 등은 미확정으로 저장한다. 세전 근로 산정액은 기본 임금+고정수당+추가 지급액이며 실수령액이 아니다. API·계산 근거·미정 처리·지원 범위는 [임금 엔진 설계](docs/payroll-engine-plan.md)를 참고한다.
+
+### 근태 정정·승인 알림
+
+`npm run db:migrate`로 0009까지 적용한다. 직원·관리자 화면의 ‘정정 · 알림’ 링크로 `/me/corrections`에 접근한다. 본인 근무일의 이벤트 변경·누락 추가·제외를 신청하며, 정책이 관리자 승인 필요인 경우 다른 관리자가 같은 화면에서 처리한다. 정책 미정은 승인·반영을 보류하고 승인 불필요는 즉시 반영한다. 앱 내 신청·결과 알림, 읽음 처리와 원본·정정·계산 이력을 제공한다. 임금은 관리자 재계산이 필요하며 확정 정산은 변경하지 않는다. [상세 계약](docs/correction-notifications.md).

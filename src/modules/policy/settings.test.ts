@@ -1,0 +1,14 @@
+import { expect, it } from "vitest";
+import { parseSettings, defaultSettings, unresolvedSettings } from "./settings";
+it("생략한 정책은 미정이며 명시한 0과 빈칸을 구분한다", () => {
+  expect(parseSettings(undefined)).toEqual(defaultSettings);
+  const s = parseSettings({ nightEndHour: "0", halfDayBreakMinutes: "0", holidayMultiplier: "1.5" });
+  expect(s.nightEndHour).toBe(0); expect(s.halfDayBreakMinutes).toBe(0); expect(s.weekStartsOn).toBeNull(); expect(unresolvedSettings(s)).toContain("ROUNDING");
+});
+it.each<unknown>([{ allocation: "FAKE" }, { nightEndHour: true }, { nightEndHour: 23 }, { halfDayBreakMinutes: -1 }, { weekStartsOn: 7 }, { weeklyAlertMinutes: "1.5" }, { holidayMultiplier: "0.5" }, { nightPremium: "NaN" }, { toString: "bad" }, []])("잘못된 정책을 거부한다 %j", input => expect(() => parseSettings(input)).toThrow());
+
+it("기본 근무 규칙과 배율을 명시적으로 등록하고 검증한다", async () => {
+  const { parseBasePolicy } = await import("./settings");
+  expect(parseBasePolicy({ dailyWorkMinutes: "420", overtimeMultiplier: "1.7" })).toMatchObject({ dailyWorkMinutes: 420, overtimeMultiplier: "1.7", breakMinutes: 60 });
+  expect(() => parseBasePolicy({ clockInFrom: "25:00" })).toThrow(); expect(() => parseBasePolicy({ regularMultiplier: "0" })).toThrow(); expect(() => parseBasePolicy({ dailyWorkMinutes: -1 })).toThrow();
+});

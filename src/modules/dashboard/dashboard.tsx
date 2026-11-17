@@ -31,6 +31,7 @@ export function EmployeeDashboard({ name, account, denied }: Props) {
         <Link href="/me" className={styles.logo}>WMS</Link>
         <nav aria-label="직원 메뉴" className={styles.navigation}>
           <Link href="/me" aria-current="page">대시보드</Link>
+          <Link href="/me/corrections" aria-label="정정 · 알림">정정 · 알림</Link>
           <a href="#today-records" aria-label="내 근태">내 근태</a>
           <a href="#upcoming" aria-label="근무 캘린더">근무 캘린더</a>
         </nav>

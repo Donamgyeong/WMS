@@ -18,7 +18,7 @@ export async function getOverview(principal: Principal, area: "team" | "admin"):
   const departmentList = await db.select({ id: departments.id, name: departments.name }).from(departments).where(area === "team" ? (principal.departmentIds.length ? inArray(departments.id, principal.departmentIds) : sql`false`) : undefined).orderBy(asc(departments.name));
   const ids = people.map(p => p.id);
   const [missing, leaves] = ids.length ? await Promise.all([
-    db.select({ employeeId: workSessions.employeeId, date: workSessions.workDate }).from(workSessions).where(and(inArray(workSessions.employeeId, ids), eq(workSessions.calculationVersion, 1), isNull(workSessions.clockOutAt), sql`${workSessions.workDate} < ${range.today}::date`)).orderBy(asc(workSessions.workDate)),
+    db.select({ employeeId: workSessions.employeeId, date: workSessions.workDate }).from(workSessions).where(and(inArray(workSessions.employeeId, ids), eq(workSessions.calculationVersion, 1), isNull(workSessions.clockOutAt), sql`not exists (select 1 from work_sessions corrected where corrected.employee_id = ${workSessions.employeeId} and corrected.work_date = ${workSessions.workDate} and corrected.calculation_version > 1 and corrected.clock_out_at is not null)`, sql`${workSessions.workDate} < ${range.today}::date`)).orderBy(asc(workSessions.workDate)),
     db.select({ employeeId: leaveRecords.employeeId }).from(leaveRecords).where(and(inArray(leaveRecords.employeeId, ids), eq(leaveRecords.approvedStatus, "APPROVED"), sql`${leaveRecords.startAt} < ${midnight(dayAfter(range.today))} and ${leaveRecords.endAt} > ${midnight(range.today)}`)),
   ]) : [[], []];
   const rows: Overview["employees"] = [];

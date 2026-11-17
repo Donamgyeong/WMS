@@ -1,0 +1,55 @@
+import { expect, test } from "@playwright/test";
+import { seed, testPool, initialPassword } from "../fixtures";
+const pool = testPool();
+test.beforeEach(async () => { await seed(pool); });
+test.afterAll(async () => { await pool.end(); });
+test("모바일에서 시급·계약 등록과 시급 변경 후 이력이 유지된다", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/login");
+  await page.getByLabel("회사 이메일").fill("admin@example.com");
+  await page.getByLabel("비밀번호", { exact: true }).fill(initialPassword);
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await expect(page).toHaveURL(/\/me$/);
+  await page.goto("/admin/contracts");
+  await page.getByRole("button", { name: "시급·계약 등록·변경", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("대상 직원").selectOption("employee");
+  await dialog.getByLabel("적용 시작일", { exact: true }).fill("2026-01-01");
+  await dialog.getByLabel("시급 (원)", { exact: true }).fill("12000.123456789");
+  await dialog.getByLabel("등록·변경 사유").fill("최초 등록");
+  await dialog.getByRole("button", { name: "변경 저장", exact: true }).click();
+  await expect(dialog.getByRole("status").filter({ hasText: "저장했습니다" })).toBeVisible();
+  await dialog.getByLabel("등록·변경 대상").selectOption({ label: "2026-01-01 ~ 무기한 변경" });
+  await dialog.getByLabel("적용 시작일", { exact: true }).fill("2026-12-01");
+  await dialog.getByLabel("시급 (원)", { exact: true }).fill("14000");
+  await dialog.getByLabel("등록·변경 사유").fill("시급 인상");
+  await expect(dialog).toContainText("종료일을 2026-12-01로 변경");
+  await dialog.getByRole("button", { name: "변경 저장", exact: true }).click();
+  await expect(dialog.getByRole("status").filter({ hasText: "저장했습니다" })).toBeVisible();
+  await dialog.getByLabel("등록 항목").selectOption("contracts");
+  await dialog.getByLabel("적용 시작일", { exact: true }).fill("2026-01-01");
+  await dialog.getByLabel("등록·변경 사유").fill("계약 등록");
+  await dialog.getByRole("button", { name: "변경 저장", exact: true }).click();
+  await expect(dialog.getByRole("status").filter({ hasText: "저장했습니다" })).toBeVisible();
+  expect((await pool.query("select hourly_rate::text from payroll.hourly_rate_histories order by effective_from")).rows).toEqual([{ hourly_rate: "12000.123456789" }, { hourly_rate: "14000" }]);
+  expect((await pool.query("select fixed_overtime_allowance from payroll.compensation_contracts")).rows[0].fixed_overtime_allowance).toBeNull();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "test-results/compensation-mobile.png", fullPage: true });
+  await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(page.getByRole("region", { name: "시급 이력", exact: true })).toContainText("14000원");
+});
+test("API 인증·출처·JSON 검사를 적용한다", async ({ page }) => {
+  const base = "/api/admin/payroll/employees/employee/compensation";
+  expect((await page.request.get(base)).status()).toBe(401);
+  for (const role of ["employee", "manager", "admin"]) {
+    await page.context().clearCookies();
+    await page.goto("/login");
+    await page.getByLabel("회사 이메일").fill(`${role}@example.com`);
+    await page.getByLabel("비밀번호", { exact: true }).fill(initialPassword);
+    await page.getByRole("button", { name: "로그인", exact: true }).click();
+    await expect(page).toHaveURL(/\/me$/);
+    expect((await page.request.get(base)).status()).toBe(role === "admin" ? 200 : 403);
+    expect((await page.request.post(`${base}/hourly-rates`, { data: {} })).status()).toBe(403);
+  }
+  expect((await page.request.post(`${base}/contracts`, { headers: { Origin: "http://localhost:3002", "Content-Type": "application/json" }, data: "{" })).status()).toBe(400);
+});

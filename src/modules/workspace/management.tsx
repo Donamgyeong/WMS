@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { PayrollCalculationEditor } from "@/modules/payroll/calculation-editor";
+import { CompensationEditor } from "@/modules/payroll/editor";
 import { DailyAttendanceChart } from "./daily-attendance-chart";
 import type { Action, ConfigurationRequest } from "@/modules/admin-management/editor";
 import { ConfigurationDialog } from "@/modules/admin-management/dialog";
@@ -83,10 +85,12 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
     {busy && <p role="status">조회 중입니다.</p>}{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {query.workDate && <section className="ws-live-card"><h2>선택 근무일 {query.workDate}</h2><p>{data?.employees.find(p => p.id === query.employeeId)?.name ?? ""}</p><div className="ws-inline-actions"><button onClick={() => setQuery(q => ({ ...q, workDate: undefined, calculationId: undefined }))}>전체 기록 보기</button>{area === "admin" && attendance && <button disabled={busy || recalculating} onClick={() => void recalculate()}>선택 근무일 재계산</button>}{area === "team" && route.key !== "team-detail" && <Link href={`/team/attendance/detail?employeeId=${encodeURIComponent(query.employeeId ?? "")}&workDate=${query.workDate}`}>근태 상세 페이지 →</Link>}</div></section>}
     {data && <>
+      {route.key === "admin-settlements" && <PayrollCalculationEditor employees={data.employees} onSaved={refresh} />}
+      {route.key === "admin-contracts" && <CompensationEditor employees={data.employees} onSaved={refresh} />}
       {attendance && <p>출근일 기준 집계입니다. 미종료 근무는 현재 시각까지 잠정 계산합니다. 야간 종료·주 시작일·정정 반영 등 미정 사항은 미확정 사유에 표시합니다. 기록의 ‘선택’을 누르면 원본·정정·계산 이력을 확인할 수 있습니다.</p>}
       {route.key.endsWith("calendar") && <p>토·일을 자동 휴일로 취급하지 않습니다. 휴일 적용은 직원별 캘린더 배정 기간 기준입니다.</p>}
       {route.key === "admin-contracts" && <p>시급·계약 이력은 전체 유효 기간을 보존해 표시합니다. 유효 여부 기준일: {data.from}. 종료일은 제외합니다.</p>}
-      {route.key === "admin-settings" && <p>PC는 허용 CIDR, 모바일은 GPS 100m 검증을 사용합니다. 미정 정책은 수정하지 않습니다.</p>}
+      {route.key === "admin-settings" && <p>PC는 허용 CIDR, 모바일은 GPS 100m 검증을 사용합니다. 임금·근무 정책은 새 버전으로 등록하고 직원에게 배정합니다. 선택하지 않은 정책은 미정으로 유지합니다.</p>}
       {route.key === "admin-settlements" && <p>저장된 계산 결과를 조회합니다. 미확정 금액은 0원이 아닙니다. 원본 스냅샷·이전 버전과 별도 조정 이력을 보존합니다. 목록의 ‘선택’으로 계산 근거를 확인하세요.</p>}
       {data.sections.map(section => section.title === "일별 집계" ? query.employeeId && <DailyAttendanceChart key={section.title} rows={section.rows.filter(filter)} onSelect={selectRecord} /> : <ManagementTable key={`${route.key}-${section.title}`} section={section} rows={section.rows.filter(filter)} onSelect={selectRecord} onEdit={area === "admin" && (organization || route.key === "admin-settings") ? setEditing : undefined} />)}
       <section className="ws-live-card" aria-label="미구현 기능"><h2>미구현 기능</h2><ul>{data.unavailable.map(item => <li key={item}>{item}</li>)}</ul><p>위 목록의 기능은 아직 제공되지 않습니다.</p></section>

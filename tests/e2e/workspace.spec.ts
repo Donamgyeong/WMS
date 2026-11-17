@@ -21,9 +21,10 @@ for (const width of [1440, 1024, 390, 320]) {
       for (const route of routes) {
         await page.goto(route.path);
         await expect(page.getByRole("heading", { level: 1 })).toHaveText(route.title);
-        await expect(page.getByText(/실제 DB 조회/)).toBeVisible();
+        if (route.key === "admin-corrections") await expect(page.getByRole("region", { name: "정정 요청 목록", exact: true })).toBeVisible();
+        else await expect(page.getByText(/실제 DB 조회/)).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        if (route.key !== area) await expect(page.getByRole("region", { name: "미구현 기능", exact: true })).toBeVisible();
+        if (route.key !== area && route.key !== "admin-corrections") await expect(page.getByRole("region", { name: "미구현 기능", exact: true })).toBeVisible();
         await expect(page.getByText(/기획 시안|김직원|12,000원/)).toHaveCount(0);
         await page.screenshot({ path: `test-results/workspace/${route.key}-${width}.png`, fullPage: true });
       }

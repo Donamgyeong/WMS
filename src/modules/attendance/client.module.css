@@ -12,3 +12,11 @@
 .error { color: #a02b2b; overflow-wrap: anywhere; }
 .success { color: #246448; }
 .refresh { align-self: flex-start; font-size: 12px; }
+.heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem; }
+.heading .state { padding:.25rem .65rem; border-radius:1rem; background:#edf1f9; font-size:12px; }
+.totals { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; }
+.totals > div { padding:.6rem; background:#f4f6f8; border-radius:10px; }
+.totals dt { color:#657583; font-size:12px; }
+.totals dd { font-weight:700; font-size:clamp(16px,2.2vw,26px); overflow-wrap:anywhere; }
+.detail summary { cursor:pointer; }
+.detail .records { margin-block:.6rem; }

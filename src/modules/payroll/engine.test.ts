@@ -5,7 +5,7 @@ import { decimal, ratio, exact, rounded, terminating } from "./money";
 const settings: WageInput["settings"] = { ...defaultSettings, allocation: "CHRONOLOGICAL", allowanceComparison: "ENSURE_STATUTORY", rounding: "HALF_UP", monthAttribution: "WORK_DATE", nonOvertimeNight: "BASE_ONLY", overtimeApproval: "NOT_REQUIRED" };
 function segment(minutes: number, extra: Partial<WageSegment> = {}, offsetMinutes = 0): WageSegment {
   const start = new Date("2026-11-01T09:00:00+09:00").getTime() + offsetMinutes * 60000;
-  return { sourceSessionId: "source", startedAt: new Date(start), endedAt: new Date(start + minutes * 60000), isOvertime: false, isNight: false, isHolidayWork: false, hourlyRate: "10000", rateId: "rate", policyId: "policy", regularMultiplier: "1", overtimeMultiplier: "1.5", nightOvertimeMultiplier: "2", unresolvedReasons: [], ...extra };
+  return { sourceSessionId: "source", startedAt: new Date(start), endedAt: new Date(start + minutes * 60000), isOvertime: false, isNight: false, isHolidayWork: false, hourlyRate: "10000", contractId: "contract", policyId: "policy", regularMultiplier: "1", overtimeMultiplier: "1.5", nightOvertimeMultiplier: "2", unresolvedReasons: [], ...extra };
 }
 const run = (segments: WageSegment[], extra: Partial<WageInput> = {}) => calculatePayroll({ segments, settings, includedMinutes: 960, fixedAllowance: "0", unresolvedReasons: [], ...extra });
 describe("임금 계산", () => {

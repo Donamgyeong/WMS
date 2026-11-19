@@ -10,8 +10,8 @@ export const adminRoutes = [
   { path: "/admin/corrections", key: "admin-corrections", title: "근태 정정 승인", label: "정정 승인" },
   { path: "/admin/organization", key: "admin-organization", title: "조직·권한 관리", label: "조직·권한" },
   { path: "/admin/settings", key: "admin-settings", title: "근무 설정", label: "근무 설정" },
-  { path: "/admin/calendar", key: "admin-calendar", title: "휴일·개인 일정", label: "휴일·일정" },
-  { path: "/admin/contracts", key: "admin-contracts", title: "시급·계약 관리", label: "시급·계약" },
+  { path: "/admin/calendar", key: "admin-calendar", title: "공통 휴일·휴가 조회", label: "휴일·일정" },
+  { path: "/admin/contracts", key: "admin-contracts", title: "계약 관리", label: "계약" },
   { path: "/admin/settlements", key: "admin-settlements", title: "정산 목록·상세", label: "임금·정산" },
 ] as const;
 export type WorkspaceRoute = (typeof teamRoutes)[number] | (typeof adminRoutes)[number];

@@ -91,14 +91,13 @@ describe("하위 관리 화면 실제 데이터", () => {
     expect(org.sections.find(s => s.title === "직원 목록")?.rows.find(r => r.id === "manager")?.cells).toContain("부서장");
   });
   it("시급·계약 이력 및 정산 최신 버전·근거·조정·미확정 값을 유지한다", async () => {
-    await pool.query("insert into payroll.hourly_rate_histories(id,employee_id,hourly_rate,effective_from,effective_to) values('old','employee',11000,'2025-01-01','2026-01-01'),('rate','employee',12000,'2026-01-01',null)");
-    await pool.query("insert into payroll.compensation_contracts(id,employee_id,effective_from) values('contract','employee','2026-01-01')");
+    await pool.query("insert into payroll.compensation_contracts(id,employee_id,hourly_rate,effective_from,effective_to) values('old','employee',11000,'2025-01-01','2026-01-01'),('contract','employee',12000,'2026-01-01',null)");
     await pool.query("insert into payroll.payroll_periods(id,period_start,period_end) values('p','2026-11-01','2026-12-01')");
     for (const version of [1,2]) await pool.query("insert into payroll.payroll_calculations(id,payroll_period_id,employee_id,contract_id,regular_minutes,overtime_minutes,night_overtime_minutes,included_overtime_minutes,regular_pay,calculation_version,status,unresolved_reasons,input_snapshot) values($1,'p','employee','contract',480,1200,0,960,96000,$2,'UNRESOLVED','[\"ALLOCATION\"]','{\"source\":\"stored\"}')", [`c${version}`, version]);
     await pool.query("insert into payroll.payroll_line_items(id,payroll_calculation_id,duration_minutes,hourly_rate,basis_snapshot) values('line','c2',480,12000,'{\"record\":\"evidence\"}')");
     await pool.query("insert into payroll.payroll_adjustments(id,payroll_calculation_id,amount,reason,created_by) values('adjust','c2',100,'별도 이력','admin')");
     const contracts = await getManagement(admin, "admin", "admin-contracts", query);
-    expect(contracts.sections.find(s => s.title === "시급 이력")?.rows).toHaveLength(2);
+    expect(contracts.sections.find(s => s.title === "계약 이력")?.rows).toHaveLength(2);
     expect(contracts.sections.find(s => s.title === "계약 이력")?.rows[0].cells).toContain("UNDECIDED");
     const result = await getManagement(admin, "admin", "admin-settlements", { ...query, calculationId: "c2" });
     const latest = result.sections.find(s => s.title === "정산 목록 · 직원별 최신 버전")!.rows;

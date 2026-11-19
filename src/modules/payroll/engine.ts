@@ -1,10 +1,10 @@
 import { defaultSettings, type PolicySettings } from "@/modules/policy/settings";
 import * as m from "./money";
-export const PAYROLL_ENGINE_VERSION = "payroll-v1";
+export const PAYROLL_ENGINE_VERSION = "payroll-v2-contract-rate";
 export type WageSegment = {
   sourceSessionId: string; startedAt: Date; endedAt: Date;
   isOvertime: boolean | null; isNight: boolean | null; isHolidayWork: boolean | null;
-  hourlyRate: string | null; rateId: string | null; policyId: string | null;
+  hourlyRate: string | null; contractId: string | null; policyId: string | null;
   regularMultiplier: string; overtimeMultiplier: string; nightOvertimeMultiplier: string;
   unresolvedReasons: string[];
 };

@@ -28,7 +28,7 @@ test("실제 브라우저 세션으로 기록→잠정 조회→퇴근→관리�
       const r=await admin.request.post("/api/admin/worktime/recalculate",request);expect(r.status()).toBe(200);expect((await r.json()).sessions[0].replayed).toBe(replayed);
     }
     const result=await page.request.get(url);expect(result.status()).toBe(200);const report=await result.json();expect(report.sessions[0].calculationVersion).toBe(2);expect(report.sessions[0].calculation.provisional).toBe(false);expect(report.daily[0].actualWorkMinutes).toBeGreaterThan(0);expect(JSON.stringify(report)).not.toMatch(/payroll|hourlyRate|grossAmount/);
-    await page.reload();await expect(panel.getByText("퇴근 완료",{exact:true})).toBeVisible();await expect(panel.getByRole("listitem")).toHaveCount(2);
+    await page.reload();await expect(panel.getByText("퇴근 완료",{exact:true})).toBeVisible();await panel.getByText(/^근무 기록/).click(); await expect(panel.getByRole("listitem")).toHaveCount(2);
     expect((await page.request.get(url+"&employeeId=admin")).status()).toBe(403);
   }finally{await context.close();await adminContext.close();}
 });

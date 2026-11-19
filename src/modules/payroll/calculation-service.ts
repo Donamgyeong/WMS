@@ -15,55 +15,68 @@ export function monthRange(month: unknown) {
   const [year, n] = month.split("-").map(Number);
   return { from: `${month}-01`, to: `${n === 12 ? year + 1 : year}-${String(n === 12 ? 1 : n + 1).padStart(2, "0")}-01` };
 }
+export async function lockPayrollInputs(tx: Parameters<Parameters<Db["transaction"]>[0]>[0]) {
+  // Prevent input changes between snapshot validation and append/commit, including new source rows.
+  await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
+  await tx.execute(sql`LOCK TABLE work_policies, employee_policy_assignments,
+    payroll.compensation_contracts, work_sessions, attendance_events, attendance_corrections,
+    correction_requests, holiday_calendars, holidays, work_schedules, leave_records IN SHARE MODE`);
+}
+export async function evaluatePayroll(tx: Parameters<Parameters<Db["transaction"]>[0]>[0], employeeId: string, month: unknown) {
+  const { from, to } = monthRange(month);
+  // WORK_DATE attribution can include work after month end; load those contracts too.
+  const contracts = await tx.select().from(s.compensationContracts).where(eq(s.compensationContracts.employeeId, employeeId)).orderBy(asc(s.compensationContracts.effectiveFrom));
+  const monthContracts = contracts.filter(c => c.effectiveFrom < to && (!c.effectiveTo || c.effectiveTo > from));
+  const assignments = await tx.select({ assignment: s.employeePolicyAssignments, policy: s.workPolicies }).from(s.employeePolicyAssignments).innerJoin(s.workPolicies, eq(s.workPolicies.id, s.employeePolicyAssignments.workPolicyId)).where(and(eq(s.employeePolicyAssignments.employeeId, employeeId), sql`${s.employeePolicyAssignments.effectiveFrom} < ${to}::date AND (${s.employeePolicyAssignments.effectiveTo} IS NULL OR ${s.employeePolicyAssignments.effectiveTo} > ${from}::date)`)).orderBy(asc(s.employeePolicyAssignments.effectiveFrom));
+  const settings = assignments.length ? parseSettings(assignments[0].policy.settings) : { ...defaultSettings };
+  const reasons = new Set<string>();
+  if (!assignments.length) reasons.add("POLICY_MISSING");
+  if (assignments.some(a => JSON.stringify(parseSettings(a.policy.settings)) !== JSON.stringify(settings))) reasons.add("MONTH_POLICY_CHANGE_REVIEW_REQUIRED");
+  const contract = monthContracts.length === 1 && monthContracts[0].effectiveFrom <= from && (!monthContracts[0].effectiveTo || monthContracts[0].effectiveTo >= to) ? monthContracts[0] : null;
+  if (!contract) reasons.add(monthContracts.length ? "MONTH_CONTRACT_CHANGE_REVIEW_REQUIRED" : "CONTRACT_MISSING");
+  const sources = await tx.select().from(s.workSessions).where(and(eq(s.workSessions.employeeId, employeeId), eq(s.workSessions.calculationVersion, 1), settings.monthAttribution === "WORK_DATE" ? sql`${s.workSessions.workDate} >= ${from}::date AND ${s.workSessions.workDate} < ${to}::date` : sql`(select latest.clock_in_at from work_sessions latest where latest.employee_id = ${s.workSessions.employeeId} and latest.work_date = ${s.workSessions.workDate} order by latest.calculation_version desc limit 1) < ${midnight(to)} AND coalesce((select latest.clock_out_at from work_sessions latest where latest.employee_id = ${s.workSessions.employeeId} and latest.work_date = ${s.workSessions.workDate} order by latest.calculation_version desc limit 1), now()) > ${midnight(from)}`)).orderBy(asc(s.workSessions.clockInAt));
+  const segments: WageSegment[] = [];
+  const sourceSnapshots = [];
+  for (const source of sources) {
+    const input = await loadInput(tx, source, source.clockOutAt ?? new Date());
+    if ((!source.clockOutAt && !input.evidence.approvedRequests.length) || input.events.at(-1)?.eventType !== "CLOCK_OUT") throw new CompensationError(409, "정산 범위에 미종료 근무가 있습니다. 퇴근 기록을 먼저 확인하세요.");
+    const calculation = calculate(input);
+    sourceSnapshots.push({ source, input, calculation });
+    if (input.evidence.corrections.length) reasons.add("CORRECTION_REPLAY_PENDING");
+    // Empty sessions and unmet break requirements also block settlement.
+    calculation.unresolvedReasons.forEach(r => reasons.add(r));
+    for (const segment of calculation.segments) {
+      const start = settings.monthAttribution === "WORK_DATE" ? segment.startedAt : new Date(Math.max(segment.startedAt.getTime(), midnight(from).getTime()));
+      const end = settings.monthAttribution === "WORK_DATE" ? segment.endedAt : new Date(Math.min(segment.endedAt.getTime(), midnight(to).getTime()));
+      if (start >= end) continue;
+      const day = workDate(start);
+      const matches = contracts.filter(r => r.effectiveFrom <= day && (!r.effectiveTo || r.effectiveTo > day));
+      const policy = input.evidence.assignments.filter(p => p.assignment.effectiveFrom <= day && (!p.assignment.effectiveTo || p.assignment.effectiveTo > day) && p.policy.effectiveFrom <= day && (!p.policy.effectiveTo || p.policy.effectiveTo > day));
+      segments.push({ ...segment, startedAt: start, endedAt: end, sourceSessionId: source.id, hourlyRate: matches.length === 1 ? matches[0].hourlyRate : null, contractId: matches.length === 1 ? matches[0].id : null, policyId: policy.length === 1 ? policy[0].policy.id : null, regularMultiplier: policy[0]?.policy.regularMultiplier ?? "1", overtimeMultiplier: policy[0]?.policy.overtimeMultiplier ?? "1.5", nightOvertimeMultiplier: policy[0]?.policy.nightOvertimeMultiplier ?? "2" });
+    }
+  }
+  if (!sources.length) reasons.add("NO_WORK_RECORDS");
+  const basis = { engineVersion: PAYROLL_ENGINE_VERSION, employeeId, from, to, settings, contracts, assignments, sources: sourceSnapshots };
+  const fingerprint = createHash("sha256").update(JSON.stringify(basis)).digest("hex");
+  const result = calculatePayroll({ segments, settings, includedMinutes: contract?.includedOvertimeMinutes ?? 960, fixedAllowance: contract?.fixedOvertimeAllowance ?? null, unresolvedReasons: [...reasons] });
+  return { basis, fingerprint, result, contract };
+}
 export async function runPayroll(db: Db, actor: Principal, employeeId: string, month: unknown) {
   authorize(actor, "ADMIN");
   const { from, to } = monthRange(month);
   return db.transaction(async tx => {
     // All employees in one month share a period. Serialize creation before taking employee locks.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'payroll:' + from}))`);
-    await tx.execute(sql`LOCK TABLE work_policies, employee_policy_assignments IN SHARE MODE`);
+    await lockPayrollInputs(tx);
     const [employee] = await tx.select().from(s.employees).where(eq(s.employees.id, employeeId)).for("update");
     if (!employee) throw new CompensationError(404, "직원을 찾을 수 없습니다.");
     let [period] = await tx.select().from(s.payrollPeriods).where(and(eq(s.payrollPeriods.periodStart, from), eq(s.payrollPeriods.periodEnd, to))).for("update");
     if (!period) [period] = await tx.insert(s.payrollPeriods).values({ id: randomUUID(), periodStart: from, periodEnd: to }).returning();
     if (period.status === "FINALIZED") throw new CompensationError(409, "확정 정산은 재계산할 수 없습니다.");
-    const rates = await tx.select().from(s.hourlyRateHistories).where(eq(s.hourlyRateHistories.employeeId, employeeId)).orderBy(asc(s.hourlyRateHistories.effectiveFrom));
-    const contracts = await tx.select().from(s.compensationContracts).where(and(eq(s.compensationContracts.employeeId, employeeId), sql`${s.compensationContracts.effectiveFrom} < ${to}::date AND (${s.compensationContracts.effectiveTo} IS NULL OR ${s.compensationContracts.effectiveTo} > ${from}::date)`)).orderBy(asc(s.compensationContracts.effectiveFrom));
-    const assignments = await tx.select({ assignment: s.employeePolicyAssignments, policy: s.workPolicies }).from(s.employeePolicyAssignments).innerJoin(s.workPolicies, eq(s.workPolicies.id, s.employeePolicyAssignments.workPolicyId)).where(and(eq(s.employeePolicyAssignments.employeeId, employeeId), sql`${s.employeePolicyAssignments.effectiveFrom} < ${to}::date AND (${s.employeePolicyAssignments.effectiveTo} IS NULL OR ${s.employeePolicyAssignments.effectiveTo} > ${from}::date)`)).orderBy(asc(s.employeePolicyAssignments.effectiveFrom));
-    const settings = assignments.length ? parseSettings(assignments[0].policy.settings) : { ...defaultSettings };
-    const reasons = new Set<string>();
-    if (!assignments.length) reasons.add("POLICY_MISSING");
-    if (assignments.some(a => JSON.stringify(parseSettings(a.policy.settings)) !== JSON.stringify(settings))) reasons.add("MONTH_POLICY_CHANGE_REVIEW_REQUIRED");
-    const contract = contracts.length === 1 && contracts[0].effectiveFrom <= from && (!contracts[0].effectiveTo || contracts[0].effectiveTo >= to) ? contracts[0] : null;
-    if (!contract) reasons.add(contracts.length ? "MONTH_CONTRACT_CHANGE_REVIEW_REQUIRED" : "CONTRACT_MISSING");
-    const sources = await tx.select().from(s.workSessions).where(and(eq(s.workSessions.employeeId, employeeId), eq(s.workSessions.calculationVersion, 1), settings.monthAttribution === "WORK_DATE" ? sql`${s.workSessions.workDate} >= ${from}::date AND ${s.workSessions.workDate} < ${to}::date` : sql`(select latest.clock_in_at from work_sessions latest where latest.employee_id = ${s.workSessions.employeeId} and latest.work_date = ${s.workSessions.workDate} order by latest.calculation_version desc limit 1) < ${midnight(to)} AND coalesce((select latest.clock_out_at from work_sessions latest where latest.employee_id = ${s.workSessions.employeeId} and latest.work_date = ${s.workSessions.workDate} order by latest.calculation_version desc limit 1), now()) > ${midnight(from)}`)).orderBy(asc(s.workSessions.clockInAt));
-    const segments: WageSegment[] = [];
-    const sourceSnapshots = [];
-    for (const source of sources) {
-      const input = await loadInput(tx, source, source.clockOutAt ?? new Date());
-      if ((!source.clockOutAt && !input.evidence.approvedRequests.length) || input.events.at(-1)?.eventType !== "CLOCK_OUT") throw new CompensationError(409, "정산 범위에 미종료 근무가 있습니다. 퇴근 기록을 먼저 확인하세요.");
-      const calculation = calculate(input);
-      sourceSnapshots.push({ source, input, calculation });
-      if (input.evidence.corrections.length) reasons.add("CORRECTION_REPLAY_PENDING");
-      // Empty sessions and unmet break requirements also block settlement.
-      calculation.unresolvedReasons.forEach(r => reasons.add(r));
-      for (const segment of calculation.segments) {
-        const start = settings.monthAttribution === "WORK_DATE" ? segment.startedAt : new Date(Math.max(segment.startedAt.getTime(), midnight(from).getTime()));
-        const end = settings.monthAttribution === "WORK_DATE" ? segment.endedAt : new Date(Math.min(segment.endedAt.getTime(), midnight(to).getTime()));
-        if (start >= end) continue;
-        const day = workDate(start);
-        const matches = rates.filter(r => r.effectiveFrom <= day && (!r.effectiveTo || r.effectiveTo > day));
-        const policy = input.evidence.assignments.filter(p => p.assignment.effectiveFrom <= day && (!p.assignment.effectiveTo || p.assignment.effectiveTo > day) && p.policy.effectiveFrom <= day && (!p.policy.effectiveTo || p.policy.effectiveTo > day));
-        segments.push({ ...segment, startedAt: start, endedAt: end, sourceSessionId: source.id, hourlyRate: matches.length === 1 ? matches[0].hourlyRate : null, rateId: matches.length === 1 ? matches[0].id : null, policyId: policy.length === 1 ? policy[0].policy.id : null, regularMultiplier: policy[0]?.policy.regularMultiplier ?? "1", overtimeMultiplier: policy[0]?.policy.overtimeMultiplier ?? "1.5", nightOvertimeMultiplier: policy[0]?.policy.nightOvertimeMultiplier ?? "2" });
-      }
-    }
-    if (!sources.length) reasons.add("NO_WORK_RECORDS");
-    const basis = { engineVersion: PAYROLL_ENGINE_VERSION, employeeId, from, to, settings, rates, contracts, assignments, sources: sourceSnapshots };
-    const fingerprint = createHash("sha256").update(JSON.stringify(basis)).digest("hex");
+    const { basis, fingerprint, result, contract } = await evaluatePayroll(tx, employeeId, month);
     const [previous] = await tx.select().from(s.payrollCalculations).where(and(eq(s.payrollCalculations.employeeId, employeeId), eq(s.payrollCalculations.payrollPeriodId, period.id))).orderBy(desc(s.payrollCalculations.calculationVersion)).limit(1);
     const previousSnapshot = previous?.inputSnapshot as { fingerprint?: string; result?: ReturnType<typeof calculatePayroll> } | undefined;
     if (previousSnapshot?.fingerprint === fingerprint) return { calculation: previous, result: previousSnapshot.result, replayed: true };
-    const result = calculatePayroll({ segments, settings, includedMinutes: contract?.includedOvertimeMinutes ?? 960, fixedAllowance: contract?.fixedOvertimeAllowance ?? null, unresolvedReasons: [...reasons] });
     const id = randomUUID();
     const [saved] = await tx.insert(s.payrollCalculations).values({ id, payrollPeriodId: period.id, employeeId, contractId: contract?.id ?? null, regularMinutes: result.regularMinutes, overtimeMinutes: result.overtimeMinutes, nightOvertimeMinutes: result.nightOvertimeMinutes, includedOvertimeMinutes: result.includedOvertimeMinutes, payableOvertimeMinutes: result.payableOvertimeMinutes, regularPay: result.regularPay, fixedAllowancePay: result.fixedAllowance, additionalOvertimePay: result.additionalOvertimePay, totalCalculatedPay: result.totalCalculatedPay, calculationVersion: (previous?.calculationVersion ?? 0) + 1, status: result.status, unresolvedReasons: result.unresolvedReasons, inputSnapshot: { ...basis, fingerprint, result } }).returning();
     if (result.lines.length) await tx.insert(s.payrollLineItems).values(result.lines.map(line => ({ id: randomUUID(), payrollCalculationId: id, workSegmentId: null, durationMinutes: line.durationMinutes, hourlyRate: line.hourlyRate, multiplier: line.multiplier, grossAmount: line.grossAmount, includedMinutes: line.includedMinutes, payableMinutes: line.payableMinutes, additionalAmount: line.additionalAmount, basisSnapshot: line })));

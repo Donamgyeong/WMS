@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { workSessions, workSchedules, leaveRecords, holidays, holidayCalendars, employeeCalendarAssignments } from "@/db/schema";
+import { workSessions, workSchedules, leaveRecords, holidays } from "@/db/schema";
 import { authorize, type Principal } from "@/modules/identity/domain";
 import { getWorktime } from "@/modules/worktime/service";
 import { midnight } from "@/modules/worktime/engine";
@@ -17,7 +17,7 @@ export async function getDashboard(principal: Principal): Promise<DashboardData>
     db.select({ id: workSessions.id, date: workSessions.workDate }).from(workSessions).where(and(eq(workSessions.employeeId, employeeId), eq(workSessions.calculationVersion, 1), isNull(workSessions.clockOutAt), sql`not exists (select 1 from work_sessions corrected where corrected.employee_id = ${workSessions.employeeId} and corrected.work_date = ${workSessions.workDate} and corrected.calculation_version > 1 and corrected.clock_out_at is not null)`, sql`${workSessions.workDate} < ${range.today}::date`)).orderBy(asc(workSessions.workDate)),
     db.select().from(workSchedules).where(and(eq(workSchedules.employeeId, employeeId), sql`${workSchedules.workDate} >= ${range.today}::date and ${workSchedules.workDate} < ${range.upcomingTo}::date`)),
     db.select().from(leaveRecords).where(and(eq(leaveRecords.employeeId, employeeId), eq(leaveRecords.approvedStatus, "APPROVED"), sql`${leaveRecords.endAt} > ${midnight(range.today)} and ${leaveRecords.startAt} < ${midnight(range.upcomingTo)}`)),
-    db.select({ id: holidays.id, date: holidays.holidayDate, label: holidays.name }).from(employeeCalendarAssignments).innerJoin(holidayCalendars, eq(holidayCalendars.id, employeeCalendarAssignments.calendarId)).innerJoin(holidays, eq(holidays.calendarId, employeeCalendarAssignments.calendarId)).where(and(eq(employeeCalendarAssignments.employeeId, employeeId), eq(holidayCalendars.timezone, "Asia/Seoul"), sql`${holidays.holidayDate} >= ${range.today}::date and ${holidays.holidayDate} < ${range.upcomingTo}::date and ${holidays.holidayDate} >= ${employeeCalendarAssignments.effectiveFrom} and (${employeeCalendarAssignments.effectiveTo} is null or ${holidays.holidayDate} < ${employeeCalendarAssignments.effectiveTo})`)),
+    db.select({ id: holidays.id, date: holidays.holidayDate, label: holidays.name }).from(holidays).where(and(eq(holidays.calendarId, "common-holidays"), sql`${holidays.holidayDate} >= ${range.today}::date and ${holidays.holidayDate} < ${range.upcomingTo}::date`)),
   ]);
   const labels = { WORKDAY: "근무일", DAY_OFF: "휴무일", HOLIDAY: "휴일" };
   const upcoming = [

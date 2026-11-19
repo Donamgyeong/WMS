@@ -29,6 +29,35 @@ describe("근태 정정·알림 통합", () => {
     await expect(correctionInbox(actor(), "admin")).rejects.toThrow();
     await expect(correctionInbox(actor("MANAGER"), "admin")).rejects.toThrow();
   });
+  it("신청자·처리자를 원본 ID와 별도로 이름으로 제공한다", async () => {
+    await pool.query("update employees set name='김직원' where id='employee'");
+    await pool.query("update employees set name='박관리자' where id='admin'");
+    const request = await submitCorrection(actor(), payload());
+    await decideCorrection(actor("ADMIN"), decision(request.id, "REJECTED"));
+    const inbox = await correctionInbox(actor("ADMIN"), "admin");
+    expect(inbox.requests[0]).toMatchObject({ employeeId: "employee", employeeName: "김직원", decidedBy: "admin", decidedByName: "박관리자" });
+    expect(inbox.history.find(h => h.action === "REJECTED")?.actorName).toBe("박관리자");
+    expect((await correctionInbox(actor("MANAGER"))).requests).toHaveLength(0);
+  });
+  it("변경 없는 정정은 거부하고 요청·계산을 생성하지 않는다", async () => {
+    await expect(submitCorrection(actor(), { ...payload(), changes: [{ operation: "UPDATE", eventId: "in", eventType: "CLOCK_IN", occurredAt: "2026-11-13T09:00:00+09:00" }] })).rejects.toThrow("변경된 기록이 없습니다");
+    expect((await pool.query("select * from correction_requests")).rowCount).toBe(0);
+  });
+  it("선택한 정정 세션도 본인 범위를 검사하며 신청 전 기록을 제공한다", async () => {
+    expect((await correctionInbox(actor(), "employee", "source")).sessions[0].id).toBe("source");
+    await expect(correctionInbox(actor("MANAGER"), "employee", "source")).rejects.toThrow("본인의 정정 대상");
+    const request = await submitCorrection(actor(), payload());
+    const inbox = await correctionInbox(actor("ADMIN"), "admin");
+    expect(inbox.requests.find(r => r.id === request.id)?.beforeEvents).toMatchObject([{ id: "in", eventType: "CLOCK_IN" }]);
+  });
+  it("신청 이후 추가된 원본 이벤트를 신청 전 기록으로 표시하지 않는다", async () => {
+    await submitCorrection(actor(), payload());
+    await pool.query("insert into attendance_events(id,employee_id,work_session_id,event_type,occurred_at,source,verification_status,verification_evidence,request_id,recorded_at) values('late-out','employee','source','CLOCK_OUT','2026-11-13T18:00:00+09','PC','ACCEPTED','{}','late-out',now()+interval '1 second')");
+    const inbox = await correctionInbox(actor());
+    expect(inbox.requests[0].originalEvents).toHaveLength(2);
+    expect(inbox.requests[0].beforeEvents).toMatchObject([{ id: "in" }]);
+    expect(inbox.requests[0].beforeEvents).toHaveLength(1);
+  });
   it("신청·승인·계산·알림·읽음 처리를 원본 보존과 함께 완료한다", async () => {
     const request = await submitCorrection(actor(), payload()); expect(request.status).toBe("PENDING");
     expect((await correctionInbox(actor("ADMIN"))).unreadCount).toBe(1);

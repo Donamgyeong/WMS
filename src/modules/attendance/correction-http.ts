@@ -9,7 +9,13 @@ export async function correctionHttp(request: Request, scope: "employee" | "admi
   const headers = { "Cache-Control": "no-store" };
   try {
     const actor = authorize(await currentPrincipal(request.headers), scope === "admin" ? "ADMIN" : undefined);
-    if (request.method === "GET") return Response.json(await correctionInbox(actor, scope), { headers });
+    if (request.method === "GET") {
+      const params = new URL(request.url).searchParams;
+      if ([...params.keys()].some(key => key !== "sessionId" || scope === "admin") || params.getAll("sessionId").length > 1) throw new AttendanceError(400, "조회 조건을 확인하세요.");
+      const sessionId = params.get("sessionId") ?? undefined;
+      if (sessionId !== undefined && (!sessionId.trim() || sessionId.length > 100)) throw new AttendanceError(400, "정정 대상을 확인하세요.");
+      return Response.json(await correctionInbox(actor, scope, sessionId), { headers });
+    }
     if (!isTrustedOrigin(request.headers.get("origin")) || request.headers.get("sec-fetch-site") === "cross-site") throw new AttendanceError(403, "허용되지 않은 출처입니다.");
     if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") throw new AttendanceError(415, "JSON 요청이 필요합니다.");
     let body;

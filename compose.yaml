@@ -24,6 +24,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-wms}:${POSTGRES_PASSWORD:-wms_dev}@db:5432/${POSTGRES_DB:-wms}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3001}
+      HUDY_API_KEY: ${HUDY_API_KEY:-}
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
       - "${APP_PORT:-3001}:3000"
@@ -35,6 +36,21 @@ services:
       db:
         condition: service_healthy
     init: true
+  hudy-sync:
+    profiles: [hudy]
+    build:
+      context: .
+      target: development
+    command: ["npm", "run", "hudy:weekly"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-wms}:${POSTGRES_PASSWORD:-wms_dev}@db:5432/${POSTGRES_DB:-wms}
+      HUDY_API_KEY: ${HUDY_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    init: true
+
 volumes:
   postgres_data:
   node_modules:

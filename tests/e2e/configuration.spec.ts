@@ -85,7 +85,8 @@ for (const width of [1440, 390, 320]) {
     await roles.getByRole("checkbox", { name: "부서장", exact: true }).check();
     await expect(managed.getByRole("checkbox").first()).toBeEnabled();
     await managed.getByRole("checkbox").first().check();
-    await roles.getByRole("checkbox", { name: "부서장", exact: true }).uncheck();
+    await roles.getByRole("checkbox", { name: "직원", exact: true }).check();
+  await roles.getByRole("checkbox", { name: "부서장", exact: true }).uncheck();
     await expect(managed.getByRole("checkbox").first()).not.toBeChecked();
     await expect(managed.getByRole("checkbox").first()).toBeDisabled();
     const roleBox = await roles.boundingBox(), managedBox = await managed.boundingBox();
@@ -250,12 +251,12 @@ test("패널별 추가와 행별 수정은 해당 대상을 바로 연다", asyn
   }
   const assignments = page.getByRole("region", { name: "정책 적용 이력", exact: true });
   await assignments.getByRole("row").filter({ hasText: "수정 직원" }).getByRole("button", { name: /재배정$/ }).first().click();
-  await expect(editor.getByLabel("정책 배정 직원")).toHaveValue("employee");
+  await expect(editor.getByRole("checkbox", { name: /수정 직원/ })).toBeChecked();
   await expect(editor.getByLabel("배정 정책")).toHaveValue("standard");
   await expect(editor.getByLabel("적용 시작일")).toHaveValue("");
   await close();
   await assignments.getByRole("button", { name: "정책 배정", exact: true }).click();
-  await expect(editor.getByLabel("정책 배정 직원")).toHaveValue("");
+  await expect(editor.getByRole("checkbox", { checked: true })).toHaveCount(0);
 });
 
 test("부서장 역할을 해제해 저장하면 담당 부서 배정도 제거된다", async ({ page }) => {
@@ -267,6 +268,7 @@ test("부서장 역할을 해제해 저장하면 담당 부서 배정도 제거�
   const managed = editor.getByRole("group", { name: "부서장 담당 부서", exact: true });
   await expect(roles.getByRole("checkbox", { name: "부서장", exact: true })).toBeChecked();
   await expect(managed.getByRole("checkbox").first()).toBeEnabled();
+  await roles.getByRole("checkbox", { name: "직원", exact: true }).check();
   await roles.getByRole("checkbox", { name: "부서장", exact: true }).uncheck();
   await expect(managed.getByRole("checkbox").first()).toBeDisabled();
   await editor.getByRole("button", { name: "변경 저장" }).click();
@@ -307,3 +309,52 @@ for (const width of [1440, 390, 320]) {
     await page.screenshot({ path: `test-results/employee-tabs-${width}.png`, fullPage: true });
   });
 }
+
+for (const width of [1440, 1024, 390, 320]) {
+  test(`체크박스 일괄 배치와 정책 배정 ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await login(page);
+    await page.goto("/admin/organization");
+    await page.getByRole("button", { name: "운영 직원 배치" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: "0명 부서 배치" })).toBeDisabled();
+    await dialog.getByRole("checkbox", { name: /^employee/ }).check();
+    await dialog.getByRole("searchbox").fill("없는 직원");
+    await expect(dialog).toContainText("검색 결과가 없습니다.");
+    await dialog.getByRole("searchbox").fill("manager");
+    await dialog.getByRole("checkbox", { name: /^manager/ }).check();
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await dialog.getByRole("button", { name: "2명 부서 배치" }).click();
+    await expect(dialog.getByRole("status")).toContainText("2명의 부서 배치를 저장했습니다.");
+    expect((await pool.query("select id from employees where department_id='d2' order by id")).rows).toEqual([{ id: "employee" }, { id: "manager" }]);
+    await dialog.getByRole("button", { name: "닫기" }).click();
+
+    await page.goto("/admin/settings?employeeId=employee");
+    await page.getByRole("button", { name: "정책 배정", exact: true }).click();
+    await expect(dialog.getByRole("checkbox", { name: /^employee/ })).toBeChecked();
+    await dialog.getByRole("checkbox", { name: /^manager/ }).check();
+    await dialog.getByLabel("배정 정책").selectOption("standard");
+    const start = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    await dialog.getByLabel("적용 시작일").fill(start);
+    await dialog.getByRole("button", { name: "2명 정책 배정" }).click();
+    await expect(dialog.getByRole("status")).toContainText("2명의 정책 배정을 저장했습니다.");
+    expect((await pool.query("select employee_id from employee_policy_assignments where effective_from=$1 order by employee_id", [start])).rows).toEqual([{ employee_id: "employee" }, { employee_id: "manager" }]);
+    await dialog.getByRole("button", { name: "닫기" }).click();
+  });
+}
+
+test("일괄 정책 배정에서 한 직원의 기간이 겹치면 전체 배정을 되돌린다", async ({ page }) => {
+  await login(page);
+  const url = "/api/admin/configuration";
+  const headers = { Origin: "http://localhost:3002" };
+  const start = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+  const body = { action: "policy.assign", workPolicyId: "standard", effectiveFrom: start };
+  const config = await (await page.request.get(url)).json();
+  expect((await page.request.post(url, { headers, data: { ...body, employeeId: "manager", revision: config.revision } })).ok()).toBe(true);
+  const before = await (await page.request.get(url)).json();
+  const response = await page.request.post(url, { headers, data: { ...body, employeeIds: ["employee", "manager"], revision: before.revision } });
+  expect(response.ok()).toBe(false);
+  expect((await response.json()).error).toContain("manager 직원의 기존 배정과 기간이 겹칩니다");
+  expect((await (await page.request.get(url)).json()).assignments).toEqual(before.assignments);
+});

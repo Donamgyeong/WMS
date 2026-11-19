@@ -42,12 +42,12 @@ describe("ERD physical schema", () => {
     const { rows } = await db.query("SELECT table_schema,table_name FROM information_schema.tables WHERE table_schema IN ('public','payroll')");
     const names = rows.map(r => `${r.table_schema}.${r.table_name}`);
     for (const table of ["departments","employees","employee_roles","work_policies","employee_policy_assignments","workplaces","workplace_ip_ranges","attendance_events","work_sessions","work_segments","attendance_corrections","leave_records","holiday_calendars","holidays","employee_calendar_assignments","work_schedules"]) expect(names).toContain(`public.${table}`);
-    for (const table of ["hourly_rate_histories","compensation_contracts","payroll_periods","payroll_calculations","payroll_line_items","payroll_adjustments","audit_logs"]) expect(names).toContain(`payroll.${table}`);
+    for (const table of ["compensation_migration_archives","compensation_contracts","payroll_periods","payroll_calculations","payroll_line_items","payroll_adjustments","audit_logs"]) expect(names).toContain(`payroll.${table}`);
   });
   it("rejects overlapping effective ranges but allows adjacent dates", async () => {
-    await db.query("INSERT INTO payroll.hourly_rate_histories(id,employee_id,hourly_rate,effective_from,effective_to) VALUES ('r1',$1,10000,'2026-01-01','2026-02-01')",[employee]);
-    await rejected(`INSERT INTO payroll.hourly_rate_histories VALUES ('r2','${employee}',12000,'2026-01-31',NULL)`,'23P01');
-    await db.query("INSERT INTO payroll.hourly_rate_histories VALUES ('r3',$1,12000,'2026-02-01',NULL)",[employee]);
+    await db.query("INSERT INTO payroll.compensation_contracts(id,employee_id,hourly_rate,effective_from,effective_to) VALUES ('r1',$1,10000,'2026-01-01','2026-02-01')",[employee]);
+    await rejected(`INSERT INTO payroll.compensation_contracts(id,employee_id,hourly_rate,effective_from,effective_to) VALUES ('r2','${employee}',12000,'2026-01-31',NULL)`,'23P01');
+    await db.query("INSERT INTO payroll.compensation_contracts(id,employee_id,hourly_rate,effective_from,effective_to) VALUES ('r3',$1,12000,'2026-02-01',NULL)",[employee]);
     await rejected(`INSERT INTO employee_policy_assignments VALUES ('a','${employee}','schema-policy','2026-02-01','2026-01-01')`);
   });
   it("rejects overlapping contracts and policy assignments", async () => {

@@ -4,7 +4,7 @@ const labels: Record<string, string> = {
   ROUNDING_UNDECIDED: "금액 반올림 정책을 등록하세요.",
   MONTH_ATTRIBUTION_UNDECIDED: "월 정산 귀속 기준을 등록하세요.",
   FIXED_ALLOWANCE_MISSING: "계약 고정 연장수당을 등록하세요.",
-  HOURLY_RATE_MISSING: "근로일에 적용할 시급을 등록하세요.",
+  HOURLY_RATE_MISSING: "근로일에 적용할 계약과 계약 시급을 등록하세요.",
   CONTRACT_MISSING: "정산월에 적용할 계약을 등록하세요.",
   POLICY_MISSING: "직원에게 적용할 근무 정책을 배정하세요.",
   MONTH_CONTRACT_CHANGE_REVIEW_REQUIRED: "월중 계약 변경의 포괄 한도·고정수당 배분을 검토해야 합니다.",

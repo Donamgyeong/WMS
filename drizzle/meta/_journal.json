@@ -78,6 +78,27 @@
       "when": 1794914658922,
       "tag": "0010_far_betty_brant",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795050134917,
+      "tag": "0011_common-holiday-calendar",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795051035846,
+      "tag": "0012_magical_randall_flagg",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795052025722,
+      "tag": "0013_contract-hourly-rate",
+      "breakpoints": true
     }
   ]
 }

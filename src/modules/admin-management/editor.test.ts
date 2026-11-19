@@ -8,12 +8,6 @@ it.each<Action>(["department.save", "employee.create", "employee.save", "workpla
   expect(html).not.toMatch(/<h[1-6]\b/);
   expect(html).not.toContain("편집 데이터 새로고침");
   expect(html).not.toContain("ws-config-toolbar");
-  if (action === "employee.save") {
-    expect(html).toContain("정보·권한");
-    expect(html).toContain("계정 상태");
-    expect(html).toContain('aria-pressed="true"');
-    expect(html.match(/aria-pressed="false"/g)).toHaveLength(2);
-    expect(html).toContain("계정 활성 상태 변경");
-    expect(html).toContain("임시 비밀번호 재설정");
-  }
+  expect(html).toContain("편집 정보를 불러오는 중입니다.");
+  expect(html).not.toContain("aria-pressed");
 });

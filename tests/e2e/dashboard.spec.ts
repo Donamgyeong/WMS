@@ -20,5 +20,5 @@ test("개인 대시보드 빈 상태와 등록 일정, 본인 전용 API", async
   expect(result.headers()['cache-control']).toBe('no-store');
   expect((await result.json()).upcoming.map((item: {id:string}) => item.id)).toEqual(['schedule-own']);
   await page.getByRole("button", { name: "출근하기", exact: true }).click();
-  await expect(weekly.getByText(/진행 중 근무 포함 잠정 집계/)).toBeVisible();
+  await expect(weekly.getByText("잠정", { exact: true })).toBeVisible();
 });

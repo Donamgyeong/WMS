@@ -25,6 +25,7 @@ export function AttendancePanel({ onRecorded }: { onRecorded?: () => Promise<voi
     if (!response.ok) throw new Error(value.error);
     setData(value);
     setPlace(current => current || value.workplaces[0]?.id || "");
+    return value as Status;
   }, []);
   useEffect(() => {
     const initial = setTimeout(() => { void refresh().catch(e => setError(e.message)); }, 0);
@@ -50,8 +51,11 @@ export function AttendancePanel({ onRecorded }: { onRecorded?: () => Promise<voi
         if (response.status < 500) pending.current = null;
         throw new Error(value.error);
       }
-      pending.current = null; setRetry(false); setNotice("기록했습니다.");
-      await refresh();
+      const action = labels[pending.current.eventType].replace("하기", "");
+      pending.current = null; setRetry(false); setNotice(`${action} 기록 완료`);
+      const updated = await refresh();
+      const recorded = updated.events.find(e => e.id === value.eventId);
+      if (recorded) setNotice(`${action} · ${time(recorded.occurredAt)} 기록 완료`);
       await onRecorded?.();
     } catch (e) {
       setRetry(Boolean(pending.current));
@@ -60,20 +64,24 @@ export function AttendancePanel({ onRecorded }: { onRecorded?: () => Promise<voi
   }
   const actions: EventType[] = !data ? [] : (data.state === "NOT_STARTED" || data.canStartNewSession) ? ["CLOCK_IN"] : data.state === "WORKING" ? ["BREAK_START", "CLOCK_OUT"] : data.state === "ON_BREAK" ? ["BREAK_END"] : [];
   return <section className={styles.panel} aria-label="출퇴근·휴게 기록">
-    <h2>오늘의 근무</h2>
+    <div className={styles.heading}><h2>오늘의 근무</h2>{data && <strong className={styles.state}>{states[data.state]}</strong>}</div>
     {!data && !error && <p>기록을 불러오는 중입니다.</p>}
     {data && <>
-      <p className={styles.state}><strong>{states[data.state]}</strong> · 근무일 {data.workDate}</p>
-      {data.needsReview && <p>출근일 이후까지 이어진 미종료 근무입니다. 퇴근 누락 여부를 확인하세요.</p>}
-      <p>실근로시간 <strong className={styles.duration}>{duration(data.actualWorkMinutes)}</strong></p>
-      <p>누적 휴게 {duration(data.breakMinutes)}</p>
-      <p className={styles.detail}>출근 시각 {data.clockInAt ? time(data.clockInAt) : "—"}</p>
+      {data.needsReview && <p>{data.workDate} 출근 기록이 아직 종료되지 않았습니다.</p>}
+      <dl className={styles.totals}>
+        <div><dt>실근로</dt><dd className={styles.duration}>{duration(data.actualWorkMinutes)}</dd></div>
+        <div><dt>휴게</dt><dd>{duration(data.breakMinutes)}</dd></div>
+      </dl>
       <label className={styles.workplace}>근무지 <select value={place} disabled={busy || retry} onChange={e => setPlace(e.target.value)}>{data.workplaces.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       {!data.workplaces.length && <p>등록된 근무지가 없습니다. 관리자에게 문의하세요.</p>}
       <div className={styles.actions}>{actions.map(type => <button key={type} disabled={busy || retry || !place} onClick={() => void submit(type)}>{labels[type]}</button>)}</div>
-      <p className={styles.detail}>PC는 허용 IP, 모바일은 GPS 반경 100m를 확인합니다.</p>
-      <h3 className={styles.recordsHeading} id="today-records">근무 기록</h3>
-      {!data.events.length ? <p>아직 기록이 없습니다.</p> : <ol className={styles.records}>{data.events.map(e => <li key={e.id}>{time(e.occurredAt)} · {labels[e.eventType]} · {e.source}</li>)}</ol>}
+      <details className={styles.detail} id="today-records">
+        <summary>근무 기록{data.events.length > 0 && ` · ${data.events.length}건`}</summary>
+        {!data.events.length ? <p>아직 기록이 없습니다.</p> : <ol className={styles.records}>{data.events.map(e =>
+          <li key={e.id}>{time(e.occurredAt)} · {labels[e.eventType]} · {e.source}</li>
+        )}</ol>}
+        <p>PC는 허용 IP, 모바일은 GPS 반경 100m를 확인합니다.</p>
+      </details>
     </>}
     {error && <p className={styles.error} role="alert">{error}</p>}
     {notice && <p className={styles.success} role="status">{notice}</p>}

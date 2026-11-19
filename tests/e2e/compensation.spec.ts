@@ -3,7 +3,7 @@ import { seed, testPool, initialPassword } from "../fixtures";
 const pool = testPool();
 test.beforeEach(async () => { await seed(pool); });
 test.afterAll(async () => { await pool.end(); });
-test("모바일에서 시급·계약 등록과 시급 변경 후 이력이 유지된다", async ({ page }) => {
+test("계약에 시급을 함께 등록하고 새 버전에서 변경 이력을 유지한다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/login");
   await page.getByLabel("회사 이메일").fill("admin@example.com");
@@ -11,32 +11,27 @@ test("모바일에서 시급·계약 등록과 시급 변경 후 이력이 유�
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page).toHaveURL(/\/me$/);
   await page.goto("/admin/contracts");
-  await page.getByRole("button", { name: "시급·계약 등록·변경", exact: true }).click();
+  await page.getByRole("button", { name: "계약 등록·새 버전 생성", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("대상 직원").selectOption("employee");
   await dialog.getByLabel("적용 시작일", { exact: true }).fill("2026-01-01");
-  await dialog.getByLabel("시급 (원)", { exact: true }).fill("12000.123456789");
+  await dialog.getByLabel("계약 시급 (원)", { exact: true }).fill("12000.123456789");
   await dialog.getByLabel("등록·변경 사유").fill("최초 등록");
-  await dialog.getByRole("button", { name: "변경 저장", exact: true }).click();
+  await dialog.getByRole("button", { name: "계약 등록", exact: true }).click();
   await expect(dialog.getByRole("status").filter({ hasText: "저장했습니다" })).toBeVisible();
-  await dialog.getByLabel("등록·변경 대상").selectOption({ label: "2026-01-01 ~ 무기한 변경" });
+  await dialog.getByLabel("계약 버전 대상").selectOption({ label: "2026-01-01 ~ 무기한 새 버전" });
   await dialog.getByLabel("적용 시작일", { exact: true }).fill("2026-12-01");
-  await dialog.getByLabel("시급 (원)", { exact: true }).fill("14000");
+  await dialog.getByLabel("계약 시급 (원)", { exact: true }).fill("14000");
   await dialog.getByLabel("등록·변경 사유").fill("시급 인상");
   await expect(dialog).toContainText("종료일을 2026-12-01로 변경");
-  await dialog.getByRole("button", { name: "변경 저장", exact: true }).click();
+  await dialog.getByRole("button", { name: "새 계약 버전 저장", exact: true }).click();
   await expect(dialog.getByRole("status").filter({ hasText: "저장했습니다" })).toBeVisible();
-  await dialog.getByLabel("등록 항목").selectOption("contracts");
-  await dialog.getByLabel("적용 시작일", { exact: true }).fill("2026-01-01");
-  await dialog.getByLabel("등록·변경 사유").fill("계약 등록");
-  await dialog.getByRole("button", { name: "변경 저장", exact: true }).click();
-  await expect(dialog.getByRole("status").filter({ hasText: "저장했습니다" })).toBeVisible();
-  expect((await pool.query("select hourly_rate::text from payroll.hourly_rate_histories order by effective_from")).rows).toEqual([{ hourly_rate: "12000.123456789" }, { hourly_rate: "14000" }]);
+  expect((await pool.query("select hourly_rate::text from payroll.compensation_contracts order by effective_from")).rows).toEqual([{ hourly_rate: "12000.123456789" }, { hourly_rate: "14000" }]);
   expect((await pool.query("select fixed_overtime_allowance from payroll.compensation_contracts")).rows[0].fixed_overtime_allowance).toBeNull();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: "test-results/compensation-mobile.png", fullPage: true });
   await dialog.getByRole("button", { name: "닫기", exact: true }).click();
-  await expect(page.getByRole("region", { name: "시급 이력", exact: true })).toContainText("14000원");
+  await expect(page.getByRole("region", { name: "계약 이력", exact: true })).toContainText("14000원");
 });
 test("API 인증·출처·JSON 검사를 적용한다", async ({ page }) => {
   const base = "/api/admin/payroll/employees/employee/compensation";
@@ -49,7 +44,69 @@ test("API 인증·출처·JSON 검사를 적용한다", async ({ page }) => {
     await page.getByRole("button", { name: "로그인", exact: true }).click();
     await expect(page).toHaveURL(/\/me$/);
     expect((await page.request.get(base)).status()).toBe(role === "admin" ? 200 : 403);
-    expect((await page.request.post(`${base}/hourly-rates`, { data: {} })).status()).toBe(403);
+    expect((await page.request.post(`${base}/hourly-rates`, { headers: { Origin: "http://localhost:3002" }, data: {} })).status()).toBe(role === "admin" ? 410 : 403);
   }
   expect((await page.request.post(`${base}/contracts`, { headers: { Origin: "http://localhost:3002", "Content-Type": "application/json" }, data: "{" })).status()).toBe(400);
+});
+
+for (const width of [1440, 1024, 390, 320]) {
+  test(`계약 화면 ${width}px 탐색·모달·빈 결과·선택 대상`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/login");
+    await page.getByLabel("회사 이메일").fill("admin@example.com");
+    await page.getByLabel("비밀번호", { exact: true }).fill(initialPassword);
+    await page.getByRole("button", { name: "로그인", exact: true }).click();
+    await expect(page).toHaveURL(/\/me$/);
+    await page.goto("/admin/contracts?employeeId=employee");
+    await page.getByRole("button", { name: "계약 등록·새 버전 생성", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByLabel("대상 직원")).toHaveValue("employee");
+    await expect(dialog.getByLabel("계약 시급 (원)")).toBeVisible();
+    await expect(dialog.getByLabel("등록 항목", { exact: true })).toHaveCount(0);
+    await dialog.getByLabel("계약 시급 (원)").fill("12500");
+    await dialog.getByRole("button", { name: "최신 이력 다시 조회" }).click();
+    await expect(dialog.getByLabel("계약 시급 (원)")).toHaveValue("12500");
+    expect(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+    await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
+test("조회 로딩·오류와 저장 충돌에서도 계약 입력·목록 검색을 유지한다", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("회사 이메일").fill("admin@example.com");
+  await page.getByLabel("비밀번호", { exact: true }).fill(initialPassword);
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await expect(page).toHaveURL(/\/me$/);
+  await page.goto("/admin/contracts");
+  await page.getByLabel("이름·내용 검색").fill("검색 조건 유지");
+  await page.getByRole("button", { name: "기준일 조회", exact: true }).click();
+  await expect(page.getByLabel("적용된 조회 조건")).toContainText("검색 조건 유지");
+  await expect(page.getByRole("region", { name: "계약 이력", exact: true })).toContainText("조회 결과가 없습니다.");
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/employees/employee/compensation", async route => {
+    await gate;
+    await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "테스트 조회 오류" }) });
+  });
+  await page.getByRole("button", { name: "계약 등록·새 버전 생성", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("대상 직원").selectOption("employee");
+  await expect(dialog.getByRole("status")).toContainText("이력 조회 중");
+  release();
+  await expect(dialog.getByRole("alert")).toContainText("테스트 조회 오류");
+  await page.unroute("**/employees/employee/compensation");
+  await dialog.getByRole("button", { name: "최신 이력 다시 조회" }).click();
+  await expect(dialog.getByLabel("계약 버전 대상")).toBeEnabled();
+  await dialog.getByLabel("계약 시급 (원)").fill("12345");
+  await dialog.getByLabel("적용 시작일", { exact: true }).fill("2026-01-01");
+  await dialog.getByLabel("등록·변경 사유").fill("보존할 입력");
+  await page.route("**/compensation/contracts", route => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "다른 변경이 저장되었습니다." }) }));
+  await dialog.getByRole("button", { name: "계약 등록", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("다른 변경");
+  await expect(dialog.getByLabel("계약 시급 (원)")).toHaveValue("12345");
+  await expect(dialog.getByLabel("등록·변경 사유")).toHaveValue("보존할 입력");
+  await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(page.getByLabel("이름·내용 검색")).toHaveValue("검색 조건 유지");
+  await expect(page.getByLabel("적용된 조회 조건")).toContainText("검색 조건 유지");
 });

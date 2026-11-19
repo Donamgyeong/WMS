@@ -6,8 +6,7 @@ export const payrollSettings = { ...defaultSettings, allocation: "CHRONOLOGICAL"
 export async function seedPayroll(pool: Pool) {
   await seed(pool); await seedAttendance(pool); await pool.query("TRUNCATE payroll.payroll_periods CASCADE");
   await pool.query("UPDATE work_policies SET settings=$1::jsonb WHERE id='standard'", [JSON.stringify(payrollSettings)]);
-  await pool.query("INSERT INTO payroll.hourly_rate_histories(id,employee_id,hourly_rate,effective_from) VALUES('rate','employee',10000,'2020-01-01')");
-  await pool.query("INSERT INTO payroll.compensation_contracts(id,employee_id,effective_from,fixed_overtime_allowance) VALUES('contract','employee','2020-01-01',10000)");
+  await pool.query("INSERT INTO payroll.compensation_contracts(id,employee_id,effective_from,hourly_rate,fixed_overtime_allowance) VALUES('contract','employee','2020-01-01',10000,10000)");
   await addPayrollSource(pool);
 }
 export async function addPayrollSource(pool: Pool, id = "wage-source", date = "2026-11-13", end = `${date}T20:00:00+09:00`) {

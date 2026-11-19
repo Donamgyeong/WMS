@@ -19,12 +19,12 @@ test(`PC 출근·다중 휴게·퇴근과 새로고침 (randomUUID 미지원: ${
   await expect(panel.getByText("출근 전", { exact: true })).toBeVisible();
   for (const name of ["출근하기", "휴게 시작", "휴게 종료", "휴게 시작", "휴게 종료", "퇴근하기"]) {
     await panel.getByRole("button", { name, exact: true }).click();
-    await expect(panel.getByRole("status")).toHaveText("기록했습니다.");
+    await expect(panel.getByRole("status")).toContainText("기록 완료");
   }
   await expect(panel.getByText("퇴근 완료", { exact: true })).toBeVisible();
   await page.reload();
   await expect(panel.getByText("퇴근 완료", { exact: true })).toBeVisible();
-  await expect(panel.getByRole("listitem")).toHaveCount(6);
+  await panel.getByText(/^근무 기록/).click(); await expect(panel.getByRole("listitem")).toHaveCount(6);
   expect((await pool.query("select * from attendance_events where verification_status='ACCEPTED'")).rowCount).toBe(6);
 });
 }

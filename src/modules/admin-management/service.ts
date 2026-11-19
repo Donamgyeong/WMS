@@ -1,7 +1,7 @@
 import { parseBasePolicy, parseSettings, unresolvedSettings, PolicySettingsError } from "@/modules/policy/settings";
 import { createHash, randomUUID } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as s from "@/db/schema";
 import { authorize, type Principal, type Role } from "@/modules/identity/domain";
 import { ConfigurationError, fail, text, date, period, password, strings, networks, assertHierarchy } from "./domain";
@@ -66,6 +66,12 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
     const id = b.id ? text(b.id, "대상") : actor === "DATABASE_OPERATOR" && b.newId ? text(b.newId, "신규 ID") : randomUUID();
     const person = () => { const p = data.people.find(p => p.id === id); if (!p) throw new ConfigurationError(404, "직원을 찾을 수 없습니다."); return p; };
     const department = (value: unknown) => { const v = text(value, "부서", true) || null; if (v && !data.departments.some(d => d.id === v)) fail("부서를 찾을 수 없습니다."); return v; };
+    const selectedPeople = () => {
+      const ids = strings(b.employeeIds === undefined && action === "policy.assign" ? [b.employeeId] : b.employeeIds);
+      const people = data.people.filter(p => ids.includes(p.id) && p.active);
+      if (!ids.length || people.length !== ids.length) fail("활성 직원을 선택하세요.");
+      return people;
+    };
     if (action === "department.save") {
       if (b.id && !data.departments.some(d => d.id === id)) throw new ConfigurationError(404, "부서를 찾을 수 없습니다.");
       const parentId = department(b.parentId), managerId = text(b.managerId, "부서장", true) || null;
@@ -74,6 +80,12 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
       const values = { name: text(b.name, "부서명"), parentId, managerId };
       if (b.id) await tx.update(s.departments).set(values).where(eq(s.departments.id, id)); else await tx.insert(s.departments).values({ id, ...values });
       await designateManager(tx, id, managerId);
+    } else if (action === "department.assign") {
+      const departmentId = department(text(b.departmentId, "배치할 부서"));
+      const moving = selectedPeople().filter(p => p.departmentId !== departmentId);
+      if (!moving.length) fail("다른 부서에 배치할 직원을 선택하세요.");
+      await tx.update(s.employees).set({ departmentId }).where(inArray(s.employees.id, moving.map(p => p.id)));
+      await tx.delete(s.session).where(inArray(s.session.userId, moving.map(p => p.userId)));
     } else if (action === "employee.create" || action === "employee.save") {
       const hiredAt = date(b.hiredAt, true), terminatedAt = date(b.terminatedAt, true);
       if (hiredAt && terminatedAt && hiredAt > terminatedAt) fail("퇴사일은 입사일 이후여야 합니다.");
@@ -150,18 +162,18 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
         await tx.insert(s.employeePolicyAssignments).values({ id: randomUUID(), employeeId: a.employeeId, workPolicyId: id, effectiveFrom: bounds.effectiveFrom, effectiveTo: a.effectiveTo });
       }
     } else if (action === "policy.assign") {
-      const employeeId = text(b.employeeId, "직원"), workPolicyId = text(b.workPolicyId, "정책");
-      if (!data.people.some(p => p.id === employeeId && p.active)) fail("활성 직원을 선택하세요.");
+      const people = selectedPeople();
+      const workPolicyId = text(b.workPolicyId, "정책");
       const bounds = period(b.effectiveFrom, b.effectiveTo), policy = data.policies.find(p => p.id === workPolicyId);
       const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
       if (bounds.effectiveFrom <= today) fail("정책 배정은 내일 이후부터 적용할 수 있습니다.");
       if (!policy || bounds.effectiveFrom < policy.effectiveFrom || (policy.effectiveTo && (!bounds.effectiveTo || bounds.effectiveTo > policy.effectiveTo))) fail("배정 기간은 정책 유효 기간 안에 있어야 합니다.");
-      const existing = data.assignments.filter(a => a.employeeId === employeeId);
+      const existing = data.assignments.filter(a => people.some(p => p.id === a.employeeId));
       for (const a of existing) {
         if (a.effectiveFrom < bounds.effectiveFrom && (!a.effectiveTo || a.effectiveTo > bounds.effectiveFrom)) await tx.update(s.employeePolicyAssignments).set({ effectiveTo: bounds.effectiveFrom }).where(eq(s.employeePolicyAssignments.id, a.id));
-        else if ((!a.effectiveTo || a.effectiveTo > bounds.effectiveFrom) && (!bounds.effectiveTo || a.effectiveFrom < bounds.effectiveTo)) fail("기존 배정과 기간이 겹칩니다. 시작일과 종료일을 확인하세요.");
+        else if ((!a.effectiveTo || a.effectiveTo > bounds.effectiveFrom) && (!bounds.effectiveTo || a.effectiveFrom < bounds.effectiveTo)) fail(`${people.find(p => p.id === a.employeeId)?.name} 직원의 기존 배정과 기간이 겹칩니다. 시작일과 종료일을 확인하세요.`);
       }
-      await tx.insert(s.employeePolicyAssignments).values({ id, employeeId, workPolicyId, ...bounds });
+      await tx.insert(s.employeePolicyAssignments).values(people.map((p, index) => ({ id: index === 0 ? id : randomUUID(), employeeId: p.id, workPolicyId, ...bounds })));
     } else fail("지원하지 않는 작업입니다.");
     return { id };
   });

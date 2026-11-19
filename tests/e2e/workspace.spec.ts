@@ -63,7 +63,7 @@ test("관리자 실제 정책·조직·계약 조회와 조회 오류", async ({
   await page.goto("/admin/organization");
   await expect(page.getByRole("region", { name: "직원 목록", exact: true })).toContainText("부서장");
   await page.goto("/admin/contracts");
-  await expect(page.getByRole("region", { name: "미등록 항목", exact: true })).toContainText("기준일 유효 계약 없음");
+  await expect(page.getByRole("region", { name: "기준일 계약 상태", exact: true })).toContainText("기준일 유효 계약 없음");
   await page.getByLabel("기준일", { exact: true }).fill("2027-01-01");
   await page.getByRole("button", { name: "기준일 조회" }).click();
   await expect(page.getByLabel("적용된 조회 조건")).toContainText("2027-01-01 기준");
@@ -102,6 +102,8 @@ test("실제 대시보드 검색·필터와 미확정 정산", async ({ page }) 
   await expect(page.getByRole("region", { name: "임금·정산 현황", exact: true })).toContainText("추가 지급액 미확정 · 총액 미확정");
   const list = page.getByRole("region", { name: "직원별 근무 현황" });
   await page.getByRole("combobox", { name: "부서", exact: true }).selectOption("d2");
+  await expect(list.getByRole("rowheader")).toHaveCount(4);
+  await page.getByRole("button", {name: "부서 조회"}).click();
   await expect(list.getByRole("rowheader")).toHaveCount(1);
 });
 test("관리자 종료 근무일 재계산을 실제 API에 연결한다", async ({ page }) => {
@@ -110,7 +112,7 @@ test("관리자 종료 근무일 재계산을 실제 API에 연결한다", async
   await login(page, "admin"); await page.goto('/admin/attendance?employeeId=employee&workDate=2026-11-12');
   await expect(page.getByText(/실제 DB 조회/)).toBeVisible();
   await page.getByRole('button', { name: '선택 근무일 재계산' }).click();
-  await expect(page.getByRole('status')).toContainText('재계산을 완료했습니다.');
+  await expect(page.getByRole('status').filter({ hasText: '재계산을 완료했습니다.' })).toBeVisible();
   await expect(page.getByRole('region', { name: '계산 버전 이력', exact: true }).getByRole('row')).toHaveCount(3);
   expect((await pool.query("select count(*)::int as n from attendance_events where work_session_id='s'")).rows[0].n).toBe(2);
 });
@@ -125,7 +127,7 @@ test("관리자 저장된 정산을 선택하면 근거와 미확정 금액을 �
   await page.getByRole("region", { name: "선택 정산", exact: true }).getByText("기술 상세 보기").last().click();
   await expect(page.getByRole('region', { name: '선택 정산', exact: true })).toContainText('stored');
   await expect(page.getByRole('region', { name: '계산 근거', exact: true })).toContainText('조회 결과가 없습니다.');
-  await expect(page.getByRole('region', { name: '미구현 기능', exact: true })).toContainText('Excel');
+  await expect(page.getByLabel("미구현 기능", { exact: true })).toContainText('Excel');
 });
 
 for (const area of ["team", "admin"] as const) {
@@ -133,6 +135,10 @@ for (const area of ["team", "admin"] as const) {
     await login(page, area === "admin" ? "admin" : "manager");
     await page.goto(`/${area}/attendance`);
     await expect(page.getByText(/실제 DB 조회/)).toBeVisible();
+    const total = page.getByRole("heading", { name: "날짜별 전체 실근로", exact: true });
+    if (area === "admin") await expect(total).toHaveCount(0);
+    else await expect(total).toBeVisible();
+    await expect(page.getByRole("region", { name: "근무일별 기록", exact: true })).toBeVisible();
     const chart = page.getByRole("region", { name: "일별 집계", exact: true });
     await expect(chart).toHaveCount(0);
     await page.getByLabel("직원", { exact: true }).selectOption("employee");
@@ -176,3 +182,18 @@ for (const width of [1440, 1024, 390, 320]) {
     expect(menu!.y).toBeGreaterThanOrEqual(accountBox!.y + accountBox!.height);
   });
 }
+
+test("이름 검색은 직원 목록에만 적용되고 주간 막대는 같은 조회 기간을 전달한다", async ({ page }) => {
+  await login(page, "manager");
+  await page.goto("/team");
+  const weekly = page.getByRole("heading", { name: "직원별 주간 실근로" }).locator("..");
+  const link = weekly.getByRole("link").first();
+  await expect(link).toBeVisible();
+  await page.getByLabel("이름 검색").fill("없는직원");
+  await expect(page.getByRole("region", { name: "직원별 근무 현황" })).toContainText("조회 결과가 없습니다.");
+  const href = new URL((await link.getAttribute("href"))!, "http://localhost");
+  await link.click();
+  await expect(page.getByLabel("직원", { exact: true })).toHaveValue(href.searchParams.get("employeeId")!);
+  await expect(page.getByLabel("시작일", { exact: true })).toHaveValue(href.searchParams.get("from")!);
+  await expect(page.getByLabel("종료일", { exact: true })).toHaveValue(href.searchParams.get("to")!);
+});

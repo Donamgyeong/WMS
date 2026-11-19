@@ -59,7 +59,7 @@ ERD v1.2의 다음 테이블을 물리 설계의 기준으로 사용한다.
 | 조직·정책·근무지 | departments, employees, employee_roles, work_policies, employee_policy_assignments, workplaces, workplace_ip_ranges |
 | 근태·휴가 | attendance_events, work_sessions, work_segments, attendance_corrections, leave_records |
 | 휴일·일정 | holiday_calendars, holidays, employee_calendar_assignments, work_schedules |
-| 시급·계약·정산 | hourly_rate_histories, compensation_contracts, payroll_periods, payroll_calculations, payroll_line_items, payroll_adjustments, audit_logs |
+| 시급·계약·정산 | compensation_contracts, compensation_migration_archives, payroll_periods, payroll_calculations, payroll_line_items, payroll_adjustments, audit_logs |
 
 - 직원→세션→구간, 세션→이벤트, 정산→라인아이템→원본 구간의 추적 관계를 유지한다.
 - 이벤트에는 발생·기록 시각, 출처, 근무지, 검증 상태를 보존한다. 세션에는 의무·실제 근로 분과 계산 버전을 둔다.
@@ -79,7 +79,7 @@ ERD v1.2의 다음 테이블을 물리 설계의 기준으로 사용한다.
 | 연장 승인 절차 | 요청·승인 상태와 계산 반영 시점 결정 필요 |
 | 휴일 배율·포괄 포함 여부 | 휴일 구분·시간 보존, 수당 임의 확정 금지 |
 | 정정 승인·52시간 경보·반올림 | 승인 흐름, 알림 임계값, 계산 정밀도 확정 필요 |
-| 공휴일 수집 방식 | 공급원·갱신·회사 휴일 입력 방식 결정 |
+| 공휴일 수집 방식 | 2026-11-18 사용자 결정: HuDy API 연동. [상세 구현 계획](hudy-holiday-integration-plan.md)에 서버 수집·갱신·충돌 검토·회사 휴일 분리 방안 정리. 구현 전 상태 |
 | 세금·공제 범위 | 최종 지급액의 의미와 급여 처리 범위 결정 |
 | 다우오피스 API·인증·승인 상태 매핑 | P1 연동 가능 여부 확인 후 동기화 계약 설계 |
 
@@ -150,3 +150,19 @@ Notion 원문 3개를 재확인하고 ERD v1.2의 23개 업무 테이블을 구�
 ### 근태 정정·승인 알림 구현 (2026-11-17)
 
 정정 신청·관리자 처리·정정 재생·새 근로시간 계산 버전·앱 내 알림을 연결했다. 기존 원본과 레거시 정정은 보존한다. 승인 미정 정책은 반영을 보류하며, 임금 재계산과 확정 정산 조정은 별도 처리한다. 정책·API·제한과 검증은 [정정·알림 계약](correction-notifications.md)을 따른다.
+
+## 공통 캘린더 전환 (2026-11-19 사용자 결정)
+
+위 문서의 다중 캘린더·직원별 배정·개인 일정 예외와 미등록 날짜 미정 기준을 다음으로 대체한다. 공통 캘린더 등록일은 전 직원 휴일, 그 외 토·일은 휴무일, 나머지는 근무일이다. 캘린더는 마이그레이션으로 자동 생성하며 `HUDY_CALENDAR_ID` 설정은 제거한다. 기존 설정 원문은 변경 이력에 보존하고 근태 원본·계산·확정 정산을 자동 재작성하지 않는다. 주말 휴무와 미정 법정수당 정책은 구분한다. 사용자 채팅에서 확정한 결정이며 Notion 원문은 이번에 변경하지 않았다.
+
+
+### 정산 확정·별도 정정 구현 (2026-11-19)
+
+[별도 정정 계획](settlement-adjustment-plan.md)에 따라 최신 대상 전체 월 확정, 불변 확정 명세, 확정 원정산 비교 검토·차액 등록·반대 부호 취소와 감사 기록을 구현했다. 과거 버전·원정산·라인·원본 이벤트는 보존한다. 미확정·입력 변경·중복·대상 누락은 차단하며 실제 지급·세금·공제·환수는 포함하지 않는다. 관리자 화면과 승인 근태 정정의 직원·월 연결을 제공한다. [검증 결과](settlement-test-results.md)를 따른다. Notion 원문 정책은 변경하지 않았다.
+
+
+## 2026-11-19 계약·시급 통합
+
+사용자 결정에 따라 시급을 독립 등록하지 않고 계약 버전의 `hourly_rate`로 관리한다. `/admin/contracts`에서 직원·유효 기간·계약 시급·고정 연장수당을 함께 등록하고, 변경은 기존 계약 종료와 새 버전 생성으로 기록한다. 계약 시급은 필수 양수이며 미정 포괄 정책은 그대로 보존한다.
+
+0013 마이그레이션은 시급·계약 원문을 `payroll.compensation_migration_archives`에 보존하고 시급 경계별 계약으로 이관한다. 시급 없는 기존 구간은 NULL로 남기며 임의 금액을 채우지 않는다. 임금 엔진 `payroll-v2-contract-rate`는 실제 근로일에 유효한 계약 시급과 계약 ID를 계산 근거에 기록한다. 월중 계약 변경의 한도·고정수당 배분은 검토 필요로 유지한다. 기존 계산·확정 정산은 변경하지 않으며 별도 시급 API는 관리자에게 410을 반환한다. 상세 이관·검증은 [계약 시급 통합](contract-hourly-rate-plan.md)을 따른다.

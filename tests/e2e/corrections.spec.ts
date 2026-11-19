@@ -23,7 +23,9 @@ for (const decision of ["승인", "반려"]) test(`모바일 정정 신청 → �
     await page.getByLabel("근무일", { exact: true }).selectOption("source");
     await page.getByRole("button", { name: "누락 기록 추가" }).click();
     await page.getByLabel("정정 시각", { exact: true }).nth(1).fill("2026-11-13T18:00");
-    await page.getByLabel("신청 사유").fill("퇴근 누락 보완"); await page.getByRole("button", { name: "정정 신청", exact: true }).click();
+    await page.getByLabel("신청 사유").fill("퇴근 누락 보완"); await page.getByRole("button", { name: "변경 미리보기", exact: true }).click();
+    await expect(page.getByRole("region", { name: "정정 변경 미리보기" })).toContainText("퇴근");
+    await page.getByRole("button", { name: "정정 신청", exact: true }).click();
     await expect(page.getByRole("status")).toContainText("처리를 완료");
     const managerPage = await admin.newPage(); await login(managerPage, "admin");
     await expect(managerPage.getByRole("heading", { name: "내 근태 정정 신청", exact: true }).first()).toBeVisible();

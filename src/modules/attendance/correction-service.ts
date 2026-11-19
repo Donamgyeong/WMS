@@ -26,6 +26,8 @@ async function validate(tx: Tx, source: typeof s.workSessions.$inferSelect, chan
   const input = await loadInput(tx, source, new Date());
   if (input.evidence.corrections.length) throw new AttendanceError(409, "기존 승인 정정의 재생 계약을 먼저 확인해야 합니다.");
   const events = replayCorrections(input.events, [{ id, changes }]);
+  const eventValues = (values: typeof events) => values.map(e => [e.id, e.eventType, e.occurredAt.toISOString()]);
+  if (hash(eventValues(events)) === hash(eventValues(input.events))) throw new AttendanceError(400, "변경된 기록이 없습니다.");
   validateCorrectedEvents(events, source.workDate);
   const others = await tx.select().from(s.workSessions).where(and(eq(s.workSessions.employeeId, source.employeeId), eq(s.workSessions.calculationVersion, 1), sql`${s.workSessions.id} <> ${source.id}`));
   for (const other of others) {
@@ -93,11 +95,16 @@ export async function decideCorrection(actor: Principal, value: unknown) {
     return saved;
   });
 }
-export async function correctionInbox(actor: Principal, scope: "employee" | "admin" = "employee") {
+export async function correctionInbox(actor: Principal, scope: "employee" | "admin" = "employee", selectedSessionId?: string) {
   authorize(actor, scope === "admin" ? "ADMIN" : undefined);
   const db = getDb();
   const requests = await db.select().from(s.correctionRequests).where(scope === "admin" ? undefined : eq(s.correctionRequests.employeeId, actor.employeeId)).orderBy(desc(s.correctionRequests.createdAt)).limit(200);
   const sessions = scope === "admin" ? [] : await db.select({ id: s.workSessions.id, workDate: s.workSessions.workDate }).from(s.workSessions).where(and(eq(s.workSessions.employeeId, actor.employeeId), eq(s.workSessions.calculationVersion, 1))).orderBy(desc(s.workSessions.workDate)).limit(100);
+  if (scope === "employee" && selectedSessionId && !sessions.some(session => session.id === selectedSessionId)) {
+    const [selected] = await db.select({ id: s.workSessions.id, workDate: s.workSessions.workDate }).from(s.workSessions).where(and(eq(s.workSessions.id, selectedSessionId), eq(s.workSessions.employeeId, actor.employeeId), eq(s.workSessions.calculationVersion, 1)));
+    if (!selected) throw new AttendanceError(404, "본인의 정정 대상 근무 기록을 찾을 수 없습니다.");
+    sessions.unshift(selected);
+  }
   const events = [];
   for (const session of sessions) {
     const [source] = await db.select().from(s.workSessions).where(eq(s.workSessions.id, session.id));
@@ -110,10 +117,14 @@ export async function correctionInbox(actor: Principal, scope: "employee" | "adm
   const personIds = [...new Set(requests.flatMap(r => [r.employeeId, r.decidedBy]).concat(history.map(h => h.actorId)).filter((id): id is string => Boolean(id)))];
   const people = personIds.length ? await db.select({ id: s.employees.id, name: sql<string>`coalesce(${s.employees.name}, ${s.user.name})` }).from(s.employees).innerJoin(s.user, eq(s.user.id, s.employees.userId)).where(inArray(s.employees.id, personIds)) : [];
   const personName = (id: string | null) => people.find(p => p.id === id)?.name ?? "이름 미등록";
+  const requestSessions = requests.length ? await db.select({ id: s.workSessions.id, workDate: s.workSessions.workDate }).from(s.workSessions).where(inArray(s.workSessions.id, requests.map(r => r.sessionId))) : [];
   const details = [];
   for (const request of requests) {
-    const originals = await db.select({ id: s.attendanceEvents.id, eventType: s.attendanceEvents.eventType, occurredAt: s.attendanceEvents.occurredAt }).from(s.attendanceEvents).where(and(eq(s.attendanceEvents.workSessionId, request.sessionId), eq(s.attendanceEvents.verificationStatus, "ACCEPTED"))).orderBy(asc(s.attendanceEvents.occurredAt));
-    details.push({ ...request, employeeName: personName(request.employeeId), decidedByName: request.decidedBy ? personName(request.decidedBy) : null, originalEvents: originals });
+    const sourceEvents = await db.select({ id: s.attendanceEvents.id, eventType: s.attendanceEvents.eventType, occurredAt: s.attendanceEvents.occurredAt, beforeRequest: sql<boolean>`${s.attendanceEvents.recordedAt} <= (select created_at from correction_requests where id=${request.id})` }).from(s.attendanceEvents).where(and(eq(s.attendanceEvents.workSessionId, request.sessionId), eq(s.attendanceEvents.verificationStatus, "ACCEPTED"))).orderBy(asc(s.attendanceEvents.occurredAt));
+    const originals = sourceEvents.map(({ id, eventType, occurredAt }) => ({ id, eventType, occurredAt }));
+    const prior = await db.select().from(s.correctionRequests).where(and(eq(s.correctionRequests.sessionId, request.sessionId), eq(s.correctionRequests.status, "APPROVED"), sql`${s.correctionRequests.id} <> ${request.id} and ${s.correctionRequests.decidedAt} <= ${request.createdAt}`)).orderBy(asc(s.correctionRequests.decidedAt));
+    const beforeEvents = replayCorrections(sourceEvents.filter(e => e.beforeRequest).map(e => ({ id: e.id, eventType: e.eventType, occurredAt: e.occurredAt, source: "PC" as const })), prior);
+    details.push({ ...request, workDate: requestSessions.find(s => s.id === request.sessionId)?.workDate ?? null, beforeEvents, employeeName: personName(request.employeeId), decidedByName: request.decidedBy ? personName(request.decidedBy) : null, originalEvents: originals });
   }
   return { employeeId: actor.employeeId, canApprove: scope === "admin", requests: details, sessions: events, history: history.map(h => ({ ...h, actorName: personName(h.actorId) })), notifications: alerts, unreadCount: count.n };
 }

@@ -10,7 +10,7 @@ export function dashboardRange(now: Date) {
   return { today, from, to, upcomingTo };
 }
 export function duration(minutes: number) {
-  return `${Math.floor(minutes / 60)}시간 ${Math.floor(minutes % 60)}분`;
+  return `${Math.floor(minutes)}분`;
 }
 export type DashboardData = {
   today: string; from: string; to: string; asOf: string;

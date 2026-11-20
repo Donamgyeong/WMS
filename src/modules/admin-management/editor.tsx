@@ -7,6 +7,11 @@ import { roleLabel } from "@/modules/identity/role-labels";
 import type { Configuration } from "./service";
 import { FieldRows, StatusMessage, errorText } from "@/modules/workspace/feedback";
 type Fields = Record<string, string>;
+/** 미정 선택지는 제공하지 않으므로 값이 없거나 미정인 기존 정책은 첫 구체 선택지로 표시한다. */
+export function policyChoice(key: keyof typeof choices, value?: string) {
+  const options = Object.keys(choices[key].options).filter(v => v !== "UNDECIDED");
+  return value && options.includes(value) ? value : options[0];
+}
 const actions = {
   "department.assign": "부서에 직원 배치",
   "department.save": "부서 등록·수정",
@@ -72,7 +77,7 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
       body.roles = (fields.roles ?? "EMPLOYEE").split(",").filter(Boolean);
       body.departmentIds = (fields.roles ?? "EMPLOYEE").split(",").includes("MANAGER") ? (fields.departmentIds ?? "").split(",").filter(Boolean) : [];
     }
-    if (action === "policy.create" || updatingPolicy) body.settings = Object.fromEntries(Object.entries(defaultSettings).map(([key, value]) => [key, fields[`policy.${key}`] ?? value]));
+    if (action === "policy.create" || updatingPolicy) body.settings = Object.fromEntries(Object.entries(defaultSettings).map(([key, value]) => [key, key in choices ? policyChoice(key as keyof typeof choices, fields[`policy.${key}`]) : fields[`policy.${key}`] ?? value]));
     if (action === "employee.status") body.active = fields.active === "true";
     if (action === "workplace.save") body.networks = (fields.networks ?? "").split(/\s+/).filter(Boolean);
     try {
@@ -117,10 +122,10 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
       {action === "employee.status" && <label>변경할 계정 상태<select aria-label="변경할 계정 상태" required value={fields.active ?? ""} onChange={e => set("active", e.target.value)}><option value="">선택하세요</option><option value="true">활성</option><option value="false">비활성</option></select></label>}
       {action === "password.reset" && <>{input("password", "임시 비밀번호", "password", true)}<p>12~128자. 기존 세션을 종료하고 다음 로그인에서 비밀번호 변경을 요구합니다.</p></>}
       {action === "workplace.save" && <>{input("name", "근무지명", "text", true)}<LocationPicker key={fields.id ?? "new"} latitude={fields.latitude ?? ""} longitude={fields.longitude ?? ""} disabled={busy} onChange={(latitude, longitude) => setFields(f => ({ ...f, latitude, longitude }))} /><label>허용 CIDR (한 줄에 하나)<textarea value={fields.networks ?? ""} onChange={e => set("networks", e.target.value)} /></label><p>GPS 반경 100m 고정. 저장 이후 요청에 적용하며 과거 검증 증거는 보존합니다. CIDR을 비우면 PC 출퇴근이 허용되지 않습니다.</p></>}
-      {(action === "policy.create" || updatingPolicy) && <>{updatingPolicy ? <p>{fields.name} v{fields.version} · 적용 시작일 {fields.effectiveFrom}</p> : <>{input("name", "정책명", "text", true)}<label>기존 정책에서 새 버전 생성<select value="" onChange={e => { const policy = policies.filter(p => p.name === e.target.value).sort((a, b) => b.version - a.version)[0]; setFields(f => ({ ...f, name: e.target.value, ...policyFields(policy) })); }}><option value="">기존 정책 선택</option>{[...new Set(policies.map(p => p.name))].map(name => <option key={name}>{name}</option>)}</select></label><p>등록한 설정을 적용 시작일부터 사용합니다. 기본값은 실근로 480분 · 휴게 60분 · 반차 240분 · 배율 1.0/1.5/2.0입니다. 선택하지 않은 정책은 미정으로 유지합니다.</p></>}
+      {(action === "policy.create" || updatingPolicy) && <>{updatingPolicy ? <p>{fields.name} v{fields.version} · 적용 시작일 {fields.effectiveFrom}</p> : <>{input("name", "정책명", "text", true)}<label>기존 정책에서 새 버전 생성<select value="" onChange={e => { const policy = policies.filter(p => p.name === e.target.value).sort((a, b) => b.version - a.version)[0]; setFields(f => ({ ...f, name: e.target.value, ...policyFields(policy) })); }}><option value="">기존 정책 선택</option>{[...new Set(policies.map(p => p.name))].map(name => <option key={name}>{name}</option>)}</select></label><p>등록한 설정을 적용 시작일부터 사용합니다. 기본값은 실근로 480분 · 휴게 60분 · 반차 240분 · 배율 1.0/1.5/2.0입니다. </p></>}
       {policyFieldGroups.map(group => <fieldset key={group.title} className="ws-policy-group"><legend>{group.title}</legend><div className="ws-config-fields">
       {group.base.map(key => { const definition = basePolicyFields[key]; return <label key={key}>{definition.label}<input name={key} type={definition.type} required min={definition.type === "number" ? 0 : undefined} max={definition.type === "number" ? 1440 : undefined} value={fields[key] ?? definition.default} onChange={e => set(key, e.target.value)} /></label>; })}
-      {group.choices.map(key => { const definition = choices[key]; return <label key={key}>{definition.label}<select aria-label={definition.label} name={`policy.${key}`} value={fields[`policy.${key}`] ?? "UNDECIDED"} onChange={e => set(`policy.${key}`, e.target.value)}>{Object.entries(definition.options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>; })}
+      {group.choices.map(key => { const definition = choices[key]; return <label key={key}>{definition.label}<select aria-label={definition.label} name={`policy.${key}`} value={policyChoice(key, fields[`policy.${key}`])} onChange={e => set(`policy.${key}`, e.target.value)}>{Object.entries(definition.options).filter(([value]) => value !== "UNDECIDED").map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>; })}
       {group.numbers.map(key => { const definition = numberSettings[key]; return <label key={key}>{definition.label}<input type="number" min={definition.min} max={definition.max} step="1" name={`policy.${key}`} value={fields[`policy.${key}`] ?? ""} onChange={e => set(`policy.${key}`, e.target.value)} /></label>; })}
       {group.decimals.map(key => <label key={key}>{decimalSettings[key]}<input type="text" inputMode="decimal" name={`policy.${key}`} value={fields[`policy.${key}`] ?? ""} onChange={e => set(`policy.${key}`, e.target.value)} /></label>)}
       </div></fieldset>)}

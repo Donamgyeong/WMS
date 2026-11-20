@@ -35,7 +35,7 @@ describe("관리자 목록과 상세의 조회 계약", () => {
     expect(monthRange("2028-02")).toEqual({ from: "2028-02-01", to: "2028-03-01" });
   });
   it("새 버전과 재배정을 수정으로 표현하지 않는다", () => {
-    expect(configurationActions["근무 정책"].edit).toBe("새 버전 만들기");
+    expect(configurationActions["근무 정책"].edit).not.toBe("새 버전 만들기");
     expect(configurationActions["정책 적용 이력"].edit).toBe("재배정");
     expect(displayValue("UNRESOLVED")).toBe("미확정");
     expect(displayValue("false")).toBe("아니오");

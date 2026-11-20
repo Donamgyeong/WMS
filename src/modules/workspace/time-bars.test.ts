@@ -22,7 +22,7 @@ it("52시간을 넘는 막대도 같은 눈금으로 표시하고 0분은 폭이
     { id: "zero", label: "기록 없음", minutes: 0 },
   ]}));
   expect(html.match(/ws-over-limit/g)).toHaveLength(1);
-  expect(html).toContain("52시간 0분 초과");
+  expect(html).toContain("3120분 초과");
   expect(html).toContain("left:50%");
   expect(html).toContain("width:100%");
   expect(html).toContain("width:0%");

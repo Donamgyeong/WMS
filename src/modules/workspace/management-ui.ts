@@ -36,7 +36,7 @@ export function isTechnicalCell(column: string, value: string) {
 
 export const configurationActions: Record<string, { add: string; edit: string }> = {
   "직원 목록": { add: "직원 등록", edit: "수정" }, "부서 정보": { add: "부서 등록", edit: "수정" },
-  "근무 정책": { add: "정책 만들기", edit: "새 버전 만들기" }, "근무지·접속 검증": { add: "근무지 등록", edit: "수정" },
+  "근무 정책": { add: "정책 만들기", edit: "정책 수정" }, "근무지·접속 검증": { add: "근무지 등록", edit: "수정" },
   "정책 적용 이력": { add: "정책 배정", edit: "재배정" },
 };
 

@@ -7,7 +7,7 @@ import { createAttendanceRequestId } from "./request-id";
 type Status = { state: State; canStartNewSession: boolean; workDate: string; clockInAt: string | null; actualWorkMinutes: number; breakMinutes: number; needsReview: boolean; events: { id: string; eventType: EventType; occurredAt: string; source: string }[]; workplaces: { id: string; name: string }[] };
 const labels: Record<EventType, string> = { CLOCK_IN: "출근하기", CLOCK_OUT: "퇴근하기", BREAK_START: "휴게 시작", BREAK_END: "휴게 종료" };
 const states = { NOT_STARTED: "출근 전", WORKING: "근무 중", ON_BREAK: "휴게 중", FINISHED: "퇴근 완료" };
-function duration(minutes: number) { return `${Math.floor(minutes / 60)}시간 ${Math.floor(minutes % 60)}분`; }
+function duration(minutes: number) { return `${Math.floor(minutes)}분`; }
 function time(at: string) { return new Date(at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }); }
 export function AttendancePanel({ onRecorded }: { onRecorded?: () => Promise<void> } = {}) {
   const [data, setData] = useState<Status>();

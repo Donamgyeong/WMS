@@ -57,7 +57,7 @@ export function EmployeeDashboard({ name, account, denied }: Props) {
               <ul className={styles.chart} aria-label="요일별 실제 근로시간">
                 {data.daily.map((day, i) => <li key={day.date} className={day.date === data.today ? styles.currentDay : undefined}>
                   <Link href={`/me/attendance?date=${day.date}`} aria-label={`${day.date} 실근로 ${duration(day.minutes)} · 출근일 기준 근태 상세`}>
-                    <span>{day.minutes >= 60 ? `${Number((day.minutes / 60).toFixed(1))}h` : day.minutes ? `${Math.floor(day.minutes)}m` : "0"}</span>
+                    <span>{`${Math.floor(day.minutes)}분`}</span>
                     <span aria-hidden="true" className={styles.bar} style={{ height: day.minutes / Math.max(480, ...data.daily.map(d => d.minutes)) * 80 }} />
                     <span>{days[i]}{day.date === data.today && <span className={styles.todayDot} aria-label="오늘" />}</span>
                   </Link>

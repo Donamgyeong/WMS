@@ -64,7 +64,7 @@ export function CalendarEditor({ onSaved, employeeId, initialDate }: { onSaved: 
   };
   const describeRows = (value: unknown) => !Array.isArray(value) || !value.length ? <p>없음</p> : value.map((row: Record<string, unknown>, i) => <p key={i}>{["employeeId", "calendarId", "name", "holidayDate", "holidayType", "dayType", "effectiveFrom", "effectiveTo", "workDate", "isWorkScheduled", "requiredWorkMinutes", "isPaid", "source", "timezone"].filter(k => k in row).map(k => `${({ employeeId: "직원", calendarId: "캘린더", name: "이름", holidayDate: "날짜", holidayType: "종류", dayType: "날짜 구분", effectiveFrom: "시작일", effectiveTo: "종료일", workDate: "근무일", isWorkScheduled: "근무 예정", requiredWorkMinutes: "의무 실근로(분)", isPaid: "유급", source: "출처", timezone: "시간대" } as Record<string, string>)[k]}: ${display(k, row[k])}`).join(" · ")}</p>);
   return <section className="ws-live-card"><h2>공통 휴일 편집</h2>
-    <p>공통 캘린더에 등록된 날짜는 전 직원의 휴일입니다. 토·일은 휴무일, 나머지는 근무일입니다. 변경 사유와 변경 전후 기록을 보존합니다. 휴가·반차 신청과 승인은 다우오피스를 이용하세요.</p>
+    <p>공통 캘린더에 등록된 날짜는 전 직원의 휴일입니다. 토·일은 휴무일, 나머지는 근무일입니다. 변경 사유와 변경 전후 기록을 보존합니다. 공휴일은 HuDy API로 등록되며 회사 휴일만 직접 등록합니다. 휴가·반차 신청과 승인은 다우오피스를 이용하세요.</p>
     {error && <StatusMessage tone="error" title="저장하지 못했습니다">{error}</StatusMessage>}{notice && <StatusMessage tone="success">{notice}</StatusMessage>}
     <div className="ws-inline-actions"><button disabled={busy || loading} onClick={() => void refresh().catch(e => setError(e.message))}>편집 데이터 새로고침</button></div>
     {!data ? !error && <p>편집 데이터를 불러오는 중입니다.</p> : <fieldset disabled={busy || loading} style={{ border: 0, padding: 0, minWidth: 0 }}>

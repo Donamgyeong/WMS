@@ -10,7 +10,7 @@ export const choices = {
   rounding: { label: "금액 반올림 (월 항목 합계별 원 단위)", options: { UNDECIDED: "미정", FLOOR: "원 미만 버림", HALF_UP: "원 미만 반올림", CEIL: "원 미만 올림" } },
   monthAttribution: { label: "월 정산 귀속", options: { UNDECIDED: "미정", WORK_DATE: "출근일 기준", ACTUAL_TIME: "실제 근로 시각 기준" } },
   correctionApproval: { label: "근태 정정 승인", options: { UNDECIDED: "미정", REQUIRED: "관리자 승인 필요", NOT_REQUIRED: "별도 승인 불필요" } },
-  holidaySource: { label: "공휴일 수집", options: { UNDECIDED: "미정", MANUAL: "관리자 등록", EXTERNAL: "외부 연동 (연동 구현 필요)" } },
+  holidaySource: { label: "공휴일 수집", options: { UNDECIDED: "미정", MANUAL: "관리자 등록", EXTERNAL: "HuDy API 연동" } },
   taxScope: { label: "세금·공제 범위", options: { UNDECIDED: "미정", GROSS_ONLY: "세전 근로 산정액만 계산", EXTERNAL: "세금·공제 외부 처리" } },
 } as const;
 // Labels are shared by validation and the existing settings form.

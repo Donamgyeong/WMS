@@ -1,3 +1,4 @@
+import { isPayrollEmployee } from "@/modules/payroll/eligibility";
 import { sumAmounts } from "@/modules/settlement/domain";
 import { payrollReason, payrollWarning } from "@/modules/payroll/reasons";
 import { roleLabel } from "@/modules/identity/role-labels";
@@ -11,6 +12,7 @@ import { getWorktime } from "@/modules/worktime/service";
 import { midnight, dayAfter } from "@/modules/worktime/engine";
 import { duration } from "@/modules/dashboard/domain";
 import { adminRoutes, teamRoutes } from "./routes";
+import { settlementListTitle } from "./management-ui";
 import { ManagementError } from "./management-domain";
 import type { ManagementData, ManagementQuery, ManagementSection, ManagementRow } from "./management-types";
 import { canCorrectDirectly, directCorrectionPolicy } from "@/modules/attendance/direct-correction-policy";
@@ -22,13 +24,13 @@ const minutes = (v: string | number | null) => v === null ? "미확정" : durati
 const money = (v: string | null) => v === null ? "미확정" : `${v}원`;
 const row = (id: string, cells: unknown[], extra: Partial<ManagementRow> = {}): ManagementRow => ({ id, cells: cells.map(value), ...extra });
 
-export async function getManagement(principal: Principal, area: "team" | "admin", key: string, query: ManagementQuery): Promise<ManagementData> {
+export async function getManagement(principal: Principal, area: "team" | "admin", key: string, query: ManagementQuery, transaction?: import("@/modules/worktime/repository").Tx): Promise<ManagementData> {
   authorize(principal, area === "admin" ? "ADMIN" : "MANAGER");
   const routes = area === "admin" ? adminRoutes : teamRoutes;
   if (!routes.some(r => r.key === key) || key === area) throw new ManagementError(404, "화면을 찾을 수 없습니다.");
-  const db = getDb();
+  const db = transaction ?? getDb();
   const scope = area === "team" ? (principal.departmentIds.length ? inArray(s.employees.departmentId, principal.departmentIds) : sql`false`) : undefined;
-  const people = await db.select({ id: s.employees.id, name: sql<string>`coalesce(${s.employees.name}, ${s.user.name})`, departmentId: s.employees.departmentId, department: sql<string>`coalesce(${s.departments.name}, '부서 미배정')`, employeeNo: s.employees.employeeNo, active: s.employees.active, hiredAt: s.employees.hiredAt, terminatedAt: s.employees.terminatedAt }).from(s.employees).innerJoin(s.user, eq(s.user.id, s.employees.userId)).leftJoin(s.departments, eq(s.departments.id, s.employees.departmentId)).where(scope).orderBy(asc(s.user.name), asc(s.employees.id));
+  const people = await db.select({ id: s.employees.id, name: sql<string>`coalesce(${s.employees.name}, ${s.user.name})`, departmentId: s.employees.departmentId, department: sql<string>`coalesce(${s.departments.name}, '부서 미배정')`, payrollEligible: isPayrollEmployee(s.employees.id), employeeNo: s.employees.employeeNo, active: s.employees.active, hiredAt: s.employees.hiredAt, terminatedAt: s.employees.terminatedAt }).from(s.employees).innerJoin(s.user, eq(s.user.id, s.employees.userId)).leftJoin(s.departments, eq(s.departments.id, s.employees.departmentId)).where(scope).orderBy(asc(s.user.name), asc(s.employees.id));
   // Strict team scope also applies to self and dual-role users.
   if (query.employeeId && !people.some(p => p.id === query.employeeId)) throw new AccessError(403);
   const departmentList = await db.select({ id: s.departments.id, name: s.departments.name }).from(s.departments).where(area === "team" ? (principal.departmentIds.length ? inArray(s.departments.id, principal.departmentIds) : sql`false`) : undefined).orderBy(asc(s.departments.name));
@@ -118,12 +120,20 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     const periodIds = periods.map(p => p.id);
     const calculations = await db.select().from(s.payrollCalculations).where(and(employeeScope(s.payrollCalculations.employeeId), periodIds.length ? inArray(s.payrollCalculations.payrollPeriodId, periodIds) : sql`false`)).orderBy(desc(s.payrollCalculations.calculationVersion));
     const latest = new Map<string, typeof calculations[number]>();
-    calculations.forEach(c => { const k = `${c.payrollPeriodId}:${c.employeeId}`; if (!latest.has(k)) latest.set(k, c); });
+    const finalizations = periodIds.length ? await db.select().from(s.payrollFinalizations).where(inArray(s.payrollFinalizations.payrollPeriodId, periodIds)) : [];
+    const finalTargets = new Map(finalizations.map(f => [f.payrollPeriodId, new Set(f.targets.map(t => t.calculationId))]));
+    const finalizedPeriods = new Set(periods.filter(p => p.status === "FINALIZED").map(p => p.id));
+    for (const c of calculations) {
+      const targets = finalTargets.get(c.payrollPeriodId);
+      if (finalizedPeriods.has(c.payrollPeriodId) && !(targets ? targets.has(c.id) : c.status === "FINALIZED")) continue;
+      const key = `${c.payrollPeriodId}:${c.employeeId}`;
+      if (!latest.has(key)) latest.set(key, c);
+    }
     const calculationWarnings = (c: typeof calculations[number]) => ((c.inputSnapshot as { result?: { warnings?: { code: string; workDate: string; actualMinutes: number; requiredMinutes: number }[] } }).result?.warnings ?? []).map(payrollWarning).join(" · ") || "—";
     const calculationRow = (c: typeof calculations[number]) => row(c.id, [names.get(c.employeeId), periods.find(p => p.id === c.payrollPeriodId)?.periodStart, c.status, c.calculationVersion, minutes(c.overtimeMinutes), minutes(c.includedOvertimeMinutes), minutes(c.payableOvertimeMinutes), money(c.additionalOvertimePay), money(c.totalCalculatedPay), c.unresolvedReasons.map(payrollReason), calculationWarnings(c)], { employeeId: c.employeeId, calculationId: c.id, allocationReasons: c.unresolvedReasons.map(payrollReason), allocation: { actual: numericMinutes(c.overtimeMinutes), included: numericMinutes(c.includedOvertimeMinutes), payable: numericMinutes(c.payableOvertimeMinutes) } });
     add("정산 기간", ["시작일", "종료일(제외)", "상태", "확정 시각"], periods.map(p => row(p.id, [p.periodStart, p.periodEnd, p.status, at(p.finalizedAt)])));
     const columns = ["직원·부서", "기간 시작", "상태", "버전", "실제 연장", "포괄 포함", "추가 대상", "추가 지급액", "세전 근로 산정액 (고정수당 포함)", "미확정 사유", "근무·휴게 경고"];
-    add("정산 목록 · 직원별 최신 버전", columns, [...latest.values()].map(calculationRow));
+    add(settlementListTitle, columns, [...latest.values()].map(calculationRow));
     if (query.calculationId) {
       const c = calculations.find(v => v.id === query.calculationId);
       if (!c) throw new ManagementError(404, "조회 범위에 정산 기록이 없습니다.");
@@ -137,7 +147,7 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
         add("정정 반영 합계", ["확정 원정산액", "누적 별도 정정액", "정정 반영 합계 (세전 산정액)"], [row(c.id, [money(c.totalCalculatedPay), money(total), money(c.totalCalculatedPay === null ? null : sumAmounts([c.totalCalculatedPay, total]))])]);
       }
     }
-    unavailable.push("요약 Excel·상세 구간 Excel 내보내기", "관리자 상세 접근·Excel 감사 로그 기록 및 조회 UI");
+    unavailable.push("관리자 상세 접근 감사 기록 및 감사 로그 조회 UI");
   }
-  return { asOf: new Date().toISOString(), from: query.from, to: query.to, employees: people.map(({ id, name, departmentId, department }) => ({ id, name, departmentId, department })), departments: departmentList, correctionTarget, sections, unavailable };
+  return { asOf: new Date().toISOString(), from: query.from, to: query.to, employees: people.map(({ id, name, departmentId, department, payrollEligible }) => ({ id, name, departmentId, department, payrollEligible })), departments: departmentList, correctionTarget, sections, unavailable };
 }

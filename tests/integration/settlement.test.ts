@@ -183,3 +183,16 @@ it("중도 퇴사자도 전체 계산에 포함하고 미계산 직원이 있는
   const done = await runBatch(db,admin,"2026-11",view.revision,false);
   expect(done.rows.map(r=>[r.id,r.status])).toEqual([["employee","기존 결과와 동일"],["manager","미확정"]]);
 });
+
+it("시스템 관리자는 직원 역할을 겸해도 수동·일괄 계산과 월 정산 대상에서 제외한다", async () => {
+  const { batchPreview, runBatch } = await import("../../src/modules/payroll/batch");
+  await pool.query("UPDATE employees SET hired_at = '2026-10-01' WHERE id = 'admin'");
+  await pool.query("INSERT INTO employee_roles (employee_id, role) VALUES ('admin', 'EMPLOYEE') ON CONFLICT DO NOTHING");
+  await expect(runPayroll(db, admin, "admin", "2026-11")).rejects.toMatchObject({ status: 400 });
+  const preview = await batchPreview(db, admin, "2026-11");
+  expect(preview.rows.map(row => row.id)).toEqual(["employee"]);
+  await runBatch(db, admin, "2026-11", preview.revision, false);
+  const view = await readFinalization(db, admin, "2026-11");
+  expect(view.targets.map(target => target.employeeId)).toEqual(["employee"]);
+  expect(view.blockers).toEqual([]);
+});

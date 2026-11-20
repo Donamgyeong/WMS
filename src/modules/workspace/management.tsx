@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { SettlementDownload } from "@/modules/reporting/settlement-download";
 import { SettlementActions } from "@/modules/settlement/editor";
 import { BatchEditor } from "@/modules/payroll/batch-editor";
 import { PayrollCalculationEditor } from "@/modules/payroll/calculation-editor";
@@ -13,7 +14,7 @@ import { ConfigurationDialog } from "@/modules/admin-management/dialog";
 import { useSearchParams } from "next/navigation";
 import { dashboardRange } from "@/modules/dashboard/domain";
 import { parseManagementQuery } from "./management-domain";
-import { configurationActions, detailSections, displayValue, isTechnicalCell, matchesList, monthRange, nextDate, recordQuery, type ListFilters } from "./management-ui";
+import { configurationActions, detailSections, displayValue, isTechnicalCell, matchesList, monthRange, nextDate, recordQuery, settlementListTitle, settlementStatuses, type ListFilters } from "./management-ui";
 import { payrollReason } from "@/modules/payroll/reasons";
 import { DirectCorrectionEditor } from "@/modules/attendance/direct-correction-editor";
 import { ActionDialog } from "./action-dialog";
@@ -95,7 +96,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
     try {
       const range = settlements ? monthRange(month) : contracts ? { from, to: nextDate(from) } : { from, to };
       const next = parseManagementQuery(new URLSearchParams({ ...range, ...(employeeId ? { employeeId } : {}) }));
-      setQuery(next); setFilters(draft); setFilterVersion(v => v + 1); setNotice(""); closeDetail();
+      setQuery(next); setFilters({ ...draft, search: draft.search.trim() }); setFilterVersion(v => v + 1); setNotice(""); closeDetail();
     } catch (e) { setError(e instanceof Error ? e.message : "조회 조건을 확인하세요."); }
   }
   async function recalculate() {
@@ -120,9 +121,10 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
         {!contracts && <label>종료일 (제외)<input type="date" required aria-label="종료일" value={to} onChange={e => setTo(e.target.value)} /></label>}
       </>}
       <label>직원<select aria-label="직원" value={employeeId} onChange={e => setEmployeeId(e.target.value)}><option value="">직원 전체</option>{data?.employees.map(p => <option key={p.id} value={p.id}>{p.name} · {p.department}</option>)}</select></label>
-      <label>이름·내용 검색<input type="search" aria-label="이름·내용 검색" value={draft.search} onChange={e => setDraft(f => ({ ...f, search: e.target.value }))} /></label>
+      <label>이름·내용 검색<input type="search" maxLength={settlements ? 254 : undefined} aria-label="이름·내용 검색" value={draft.search} onChange={e => setDraft(f => ({ ...f, search: e.target.value }))} /></label>
       <label>부서<select aria-label="부서" value={draft.department} onChange={e => setDraft(f => ({ ...f, department: e.target.value }))}><option value="">전체 부서</option>{data?.departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}{data?.employees.some(p => p.departmentId === null) && <option value="unassigned">부서 미배정</option>}</select></label>
       {attendance && <label>상태<select aria-label="상태" value={draft.status} onChange={e => setDraft(f => ({ ...f, status: e.target.value }))}><option value="">상태 전체</option><option value="WORKING">근무 중</option><option value="ON_BREAK">휴게 중</option><option value="FINISHED">퇴근 완료</option><option value="OPEN_SESSION">미종료</option></select></label>}
+      {settlements && <label>상태<select aria-label="상태" value={draft.status} onChange={e => setDraft(f => ({ ...f, status: e.target.value }))}><option value="">상태 전체</option>{settlementStatuses.map(status => <option key={status} value={status}>{displayValue(status)}</option>)}</select></label>}
       <button className="ws-primary" type="submit" disabled={busy}>{settlements ? "월 조회" : contracts ? "기준일 조회" : organization || settings ? "조회" : "기간 조회"}</button>
       <button className="ws-secondary" type="button" disabled={busy} onClick={() => void refresh()}>적용 조건 새로고침</button>
     </form><p>조건을 입력한 뒤 조회를 누르세요. 직원·부서는 직원 연결 목록에 적용하고, 내용 검색은 목록에만 적용합니다. 선택 기록의 상세 근거는 검색하지 않습니다.</p>
@@ -131,7 +133,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
     {data && <>
       {settlements && <SettlementActions month={query.from.slice(0, 7)} calculationId={selection?.calculationId} employeeName={data.employees.find(p => p.id === selection?.employeeId)?.name} finalized={detail?.sections.find(s => s.title === "정산 버전 이력")?.rows.find(r => r.id === selection?.calculationId)?.cells[2] === "FINALIZED"} onSaved={async () => { await Promise.all([refresh(), refreshDetail()]); }} />}
       {settlements && <ActionDialog title="전체 직원 계산"><BatchEditor key={query.from} month={query.from.slice(0,7)} onSaved={refresh}/></ActionDialog>}
-      {settlements && <ActionDialog title="월 임금 계산"><PayrollCalculationEditor key={`${query.employeeId}-${query.from}`} employees={data.employees} initialEmployeeId={query.employeeId} initialMonth={query.from.slice(0, 7)} onSaved={refresh} /></ActionDialog>}
+      {settlements && <ActionDialog title="월 임금 계산"><PayrollCalculationEditor key={`${query.employeeId}-${query.from}`} employees={data.employees.filter(person => person.payrollEligible !== false)} initialEmployeeId={data.employees.some(person => person.id === query.employeeId && person.payrollEligible !== false) ? query.employeeId : ""} initialMonth={query.from.slice(0, 7)} onSaved={refresh} /></ActionDialog>}
       {contracts && <CompensationEditor key={query.employeeId ?? "all"} employees={data.employees} initialEmployeeId={query.employeeId} onSaved={refresh} />}
       {attendance && <p className="ws-live-note">출근일 기준 · 미종료 근무는 잠정 집계합니다. 상세에서 원본·정정·계산 이력을 확인하세요.</p>}
       {route.key.endsWith("calendar") && <p className="ws-live-note">공통 캘린더에 등록된 날은 전 직원의 휴일입니다. 그 외 토·일은 휴무일, 평일은 근무일입니다.</p>}
@@ -150,7 +152,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
       {route.key.endsWith("calendar") && <ScheduleGrid key={data.from + data.to} data={data} filters={filters} employeeId={query.employeeId} edit={area === "admin" ? refresh : undefined} />}
       {organization && <DepartmentTree rows={data.sections.find(s => s.title === "부서 정보")?.rows ?? []} onSelect={department => { setFilters(f => ({ ...f, department })); setDraft(f => ({ ...f, department })); setFilterVersion(v => v + 1); }} />}
       {area === "team" && attendance && !query.employeeId && <section className="ws-live-card"><h2>날짜별 전체 실근로</h2><p>조회 조건에 맞는 직원의 출근일 기준 합계</p><TimeBars rows={dailyTotals((data.sections.find(s => s.title === "근무일별 기록")?.rows ?? []).filter(r => matchesList(r, filters, data.employees)).map(r => ({ date: r.workDate!, minutes: r.actualMinutes!, provisional: !!r.provisional })))}/></section>}
-      {data.sections.filter(s => !detailSections.has(s.title)).map(section => section.title === "일별 집계" ? query.employeeId && <DailyAttendanceChart key={section.title} rows={section.rows} onSelect={selectRecord} /> : <ManagementTable key={`${route.key}-${section.title}-${filterVersion}`} section={section} rows={section.rows.filter(row => matchesList(row, { ...filters, status: section.title === "근무일별 기록" ? filters.status : "" }, data.employees))} onSelect={selectRecord} onEdit={area === "admin" && (organization || settings) ? request => setEditing(request.action === "policy.assign" || request.action === "department.assign" ? { ...request, employeeId: request.employeeId ?? query.employeeId } : request) : undefined} />)}
+      {data.sections.filter(s => !detailSections.has(s.title)).map(section => section.title === "일별 집계" ? query.employeeId && <DailyAttendanceChart key={section.title} rows={section.rows} onSelect={selectRecord} /> : <ManagementTable key={`${route.key}-${section.title}-${filterVersion}`} section={section} rows={section.rows.filter(row => matchesList(row, { ...filters, status: section.title === "근무일별 기록" || section.title === settlementListTitle ? filters.status : "" }, data.employees))} onSelect={selectRecord} actions={settlements && section.title === settlementListTitle ? <SettlementDownload key={filterVersion} month={query.from.slice(0, 7)} employeeId={query.employeeId} filters={filters} disabled={busy || !!error || data.from !== query.from || !section.rows.some(row => matchesList(row, filters, data.employees))} /> : undefined} onEdit={area === "admin" && (organization || settings) ? request => setEditing(request.action === "policy.assign" || request.action === "department.assign" ? { ...request, employeeId: request.employeeId ?? query.employeeId } : request) : undefined} />)}
       </div>
     </>}
     {selection && <section className="ws-detail-panel" aria-label="선택 기록 상세">
@@ -181,7 +183,7 @@ function Cell({ value, column }: { value: string; column: string }) {
   if (technical) return <details><summary>기술 상세 보기</summary><pre className="ws-live-json">{value}</pre></details>;
   return <>{displayValue(value)}</>;
 }
-function ManagementTable({ section, rows, onSelect, onEdit }: { section: ManagementSection; rows: ManagementRow[]; onSelect: (row: ManagementRow) => void; onEdit?: (request: ConfigurationRequest) => void }) {
+function ManagementTable({ section, rows, onSelect, onEdit, actions }: { actions?: React.ReactNode; section: ManagementSection; rows: ManagementRow[]; onSelect: (row: ManagementRow) => void; onEdit?: (request: ConfigurationRequest) => void }) {
   const panelActions: Partial<Record<string, Action>> = { "직원 목록": "employee.create", "부서 정보": "department.save", "근무 정책": "policy.create", "근무지·접속 검증": "workplace.save", "정책 적용 이력": "policy.assign" };
   const action = panelActions[section.title], labels = configurationActions[section.title];
   const editable = Boolean(onEdit && action);
@@ -194,7 +196,7 @@ function ManagementTable({ section, rows, onSelect, onEdit }: { section: Managem
   const actionable = rows.some(r => r.workDate && r.employeeId || r.calculationId);
   const compact = section.title === "근무 정책";
   const columns = compact ? section.columns.slice(0, 6) : section.columns;
-  return <section className="ws-live-card" aria-label={section.title}><div className="ws-panel-heading"><h2>{section.title}</h2>{editable && <button type="button" onClick={() => onEdit?.({ action: action! })}>{labels.add}</button>}</div><p>{rows.length}건</p>
+  return <section className="ws-live-card" aria-label={section.title}><div className="ws-panel-heading"><h2>{section.title}</h2>{editable && <button type="button" onClick={() => onEdit?.({ action: action! })}>{labels.add}</button>}</div>{actions}<p>{rows.length}건</p>
     {section.title === "기준일 계약 상태" && <div className="ws-inline-actions">{["", "기준일 유효 계약 없음", "계약 시급 미확정", "기준일 유효"].map(status => <button key={status} aria-pressed={status === contractStatus} onClick={() => { setContractStatus(status); setPage(0); }}>{status || "전체"} {allRows.filter(r => !status || r.cells[1] === status).length}명</button>)}</div>}
     {rows.length ? <><div className="ws-live-table ws-management-table"><table><thead><tr>{columns.map(c => <th key={c} scope="col">{c}</th>)}{compact && <th scope="col">세부 설정</th>}{actionable && <th scope="col">상세</th>}{editable && <th scope="col">관리</th>}</tr></thead><tbody>{rows.slice(current * 30, (current + 1) * 30).map(r => <tr key={r.id}>{r.cells.slice(0, columns.length).map((c, i) => <td key={i} data-label={columns[i]}><Cell value={c} column={columns[i]} /></td>)}{compact && <td data-label="세부 설정"><details><summary>근무·임금 설정 보기</summary><h3>정책 버전별 적용 이력</h3><ol className="ws-event-line">{section.rows.filter(version => version.cells[0] === r.cells[0]).map((version,i,versions) => <li key={version.id}>v{version.cells[1]} · {version.cells[2]}{versions[i+1] && <p>이전 버전에서 변경된 항목 · {section.columns.slice(3).filter((_,k) => version.cells[k+3] !== versions[i+1].cells[k+3]).join(", ") || "없음"}</p>}</li>)}</ol><dl>{r.cells.slice(columns.length).map((c, i) => <div key={i}><dt>{section.columns[i + columns.length]}</dt><dd><Cell value={c} column={section.columns[i + columns.length]} /></dd></div>)}</dl></details></td>}{actionable && <td data-label="상세">{(r.workDate && r.employeeId || r.calculationId) && <button onClick={() => onSelect(r)} aria-label={`${r.cells[0]} ${r.workDate ?? "정산"} 선택`}>상세 보기</button>}</td>}{editable && <td data-label="관리"><div className="ws-inline-actions"><button type="button" aria-label={`${r.cells[0]} ${labels.edit}`} onClick={() => onEdit?.(editRow(r))}>{labels.edit}</button>{action === "policy.create" && <><button type="button" aria-label={`${r.cells[0]} v${r.cells[1]} 정책 수정`} onClick={() => onEdit?.({ action: "policy.update", id: r.id })}>정책 수정</button><button type="button" aria-label={`${r.cells[0]} v${r.cells[1]} 정책 삭제`} onClick={() => onEdit?.({ action: "policy.delete", id: r.id })}>정책 삭제</button></>}{action === "department.save" && <button type="button" aria-label={`${r.cells[0]} 직원 배치`} onClick={() => onEdit?.({ action: "department.assign", departmentId: r.id })}>직원 배치</button>}</div></td>}</tr>)}</tbody></table></div>{max > 0 && <div className="ws-inline-actions"><button disabled={current === 0} onClick={() => setPage(current - 1)}>이전</button><span>{current + 1}/{max + 1} 페이지</span><button disabled={current === max} onClick={() => setPage(current + 1)}>다음</button></div>}</> : <p>조회 결과가 없습니다.</p>}
   </section>;

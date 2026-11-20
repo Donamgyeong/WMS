@@ -8,6 +8,7 @@ import { loadInput } from "@/modules/worktime/repository";
 import { workDate } from "@/modules/attendance/domain";
 import { parseSettings, defaultSettings } from "@/modules/policy/settings";
 import { calculatePayroll, PAYROLL_ENGINE_VERSION, type WageSegment } from "./engine";
+import { isPayrollEmployee } from "./eligibility";
 import { CompensationError } from "./domain";
 type Db = ReturnType<typeof import("@/db").getDb>;
 export function monthRange(month: unknown) {
@@ -77,8 +78,10 @@ export async function calculateEmployee(tx: import("@/modules/worktime/repositor
     // All employees in one month share a period. Serialize creation before taking employee locks.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'payroll:' + from}))`);
     await lockPayrollInputs(tx);
-    const [employee] = await tx.select().from(s.employees).where(eq(s.employees.id, employeeId)).for("update");
+    const [employee] = await tx.select({ id: s.employees.id }).from(s.employees).where(eq(s.employees.id, employeeId)).for("update");
     if (!employee) throw new CompensationError(404, "직원을 찾을 수 없습니다.");
+    const { rows: [eligibility] } = await tx.execute<{ eligible: boolean }>(sql`select ${isPayrollEmployee(employeeId)} as eligible`);
+    if (!eligibility.eligible) throw new CompensationError(400, "시스템 관리자는 임금 계산 대상에서 제외됩니다.");
     let [period] = await tx.select().from(s.payrollPeriods).where(and(eq(s.payrollPeriods.periodStart, from), eq(s.payrollPeriods.periodEnd, to))).for("update");
     if (!period) [period] = await tx.insert(s.payrollPeriods).values({ id: randomUUID(), periodStart: from, periodEnd: to }).returning();
     if (period.status === "FINALIZED") throw new CompensationError(409, "확정 정산은 재계산할 수 없습니다.");

@@ -2,10 +2,12 @@ import type { ManagementData, ManagementQuery, ManagementRow } from "./managemen
 import { choices } from "@/modules/policy/settings";
 
 export const detailSections = new Set(["원본 이벤트", "정정 이력", "정정 신청·처리", "계산 버전 이력", "근로 구간", "적용 정책", "선택 정산", "계산 근거", "정산 버전 이력", "별도 조정 이력", "정정 반영 합계"]);
+export const settlementListTitle = "정산 목록 · 직원별 최신 버전";
+export const settlementStatuses = ["UNRESOLVED", "CALCULATED", "FINALIZED"] as const;
 export type ListFilters = { search: string; department: string; status: string };
 export function matchesList(row: ManagementRow, filters: ListFilters, employees: ManagementData["employees"]) {
   if (filters.department && row.employeeId && !employees.some(p => p.id === row.employeeId && (p.departmentId ?? "unassigned") === filters.department)) return false;
-  // Status belongs to attendance records, never to detail/shared tables.
+  if (filters.status && row.calculationId && row.cells[2] !== filters.status) return false;
   if (filters.status && row.workDate && !row.cells.some(c => c.includes(filters.status))) return false;
   return !filters.search || row.cells.flatMap(c => [c, displayValue(c)]).join(" ").toLocaleLowerCase().includes(filters.search.trim().toLocaleLowerCase());
 }

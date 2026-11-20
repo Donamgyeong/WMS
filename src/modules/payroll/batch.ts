@@ -5,6 +5,7 @@ import * as s from "@/db/schema";
 import type { Db, Tx } from "@/modules/worktime/repository";
 import { authorize, type Principal } from "@/modules/identity/domain";
 import { monthRange, calculateEmployee } from "./calculation-service";
+import { isPayrollEmployee } from "./eligibility";
 import { CompensationError } from "./domain";
 import { payrollReason, payrollWarning } from "./reasons";
 
@@ -17,7 +18,7 @@ export async function payrollRoster(tx: Tx, month: string) {
        or exists(select 1 from payroll.payroll_calculations c join payroll.payroll_periods p on p.id=c.payroll_period_id where c.employee_id=e.id and p.period_start=${from}::date)) as eligible,
       b.status,b.detail
     from employees e join auth_users u on u.id=e.user_id left join payroll.batch_items b on b.employee_id=e.id and b.month=${month}
-    where (e.hired_at is null or e.hired_at < ${to}::date) and (e.terminated_at is null or e.terminated_at >= ${from}::date) order by e.id`);
+    where ${isPayrollEmployee(sql`e.id`)} and (e.hired_at is null or e.hired_at < ${to}::date) and (e.terminated_at is null or e.terminated_at >= ${from}::date) order by e.id`);
   return result.rows;
 }
 export async function batchPreview(db: Db, actor: Principal, month: string) {

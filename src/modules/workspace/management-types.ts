@@ -2,7 +2,7 @@ export type ManagementRow = { id: string; cells: string[]; employeeId?: string; 
 export type ManagementSection = { title: string; columns: string[]; rows: ManagementRow[] };
 export type ManagementData = {
   asOf: string; from: string; to: string;
-  employees: { id: string; name: string; departmentId: string | null; department: string }[];
+  employees: { id: string; name: string; departmentId: string | null; department: string; payrollEligible?: boolean }[];
   departments: { id: string; name: string }[];
   correctionTarget?: { hasSession: boolean };
   sections: ManagementSection[]; unavailable: string[];

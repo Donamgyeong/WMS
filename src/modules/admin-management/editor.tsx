@@ -16,7 +16,6 @@ const actions = {
   "workplace.save": "근무지 등록·수정",
   "policy.create": "정책 새 버전 생성",
   "policy.update": "예약 정책 수정",
-  "policy.retroactive": "정책 수정 후 소급 적용",
   "policy.assign": "직원 정책 배정",
 };
 export type Action = keyof typeof actions;
@@ -31,16 +30,18 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
   const assigning = action === "policy.assign" || action === "department.assign";
   const [review, setReview] = useState<{key:string;revision:string;summary:string[];settlementMonths:{month:string;finalized:boolean}[]}>();
   const updatingPolicy = action === "policy.update";
-  const revisingPastPolicy = action === "policy.retroactive";
   const historic = fields.effectiveFrom && fields.effectiveFrom <= new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Seoul"});
-  const retro = revisingPastPolicy || (action === "policy.assign" && historic);
+  const overlappingPolicy = action === "policy.create" && historic ? data?.policies.find(p =>
+    p.name === fields.name?.trim() && p.effectiveFrom <= fields.effectiveFrom && (!p.effectiveTo || p.effectiveTo > fields.effectiveFrom)
+  ) : undefined;
+  const retro = Boolean(overlappingPolicy || (action === "policy.assign" && historic));
   const reviewKey = JSON.stringify([fields,selected,data?.revision]);
   const reviewed = review?.key === reviewKey;
   const load = useCallback(async () => {
     const response = await fetch("/api/admin/configuration", { cache: "no-store" });
     if (!response.ok) throw new Error((await response.json()).error);
     const result: Configuration = await response.json();
-    if ((request.action === "policy.update" || request.action === "policy.retroactive") && !result.policies.some(policy => policy.id === request.id)) throw new Error("정책을 찾을 수 없습니다.");
+    if (request.action === "policy.update" && !result.policies.some(policy => policy.id === request.id)) throw new Error("정책을 찾을 수 없습니다.");
     setData(result);
     const initial = request.employeeId ?? (request.action === "policy.assign" ? result.assignments.find(a => a.id === request.id)?.employeeId : undefined);
     setSelected(initial && result.people.some(p => p.active && p.id === initial && (request.action !== "department.assign" || p.departmentId !== request.departmentId)) ? [initial] : []);
@@ -55,6 +56,7 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
     e.preventDefault(); if (!data || busy) return;
     setBusy(true); setError(""); setMessage("");
     const body: Record<string, unknown> = { ...fields, id: fields.id || undefined, action, revision: data.revision };
+    if (overlappingPolicy) body.effectiveTo = overlappingPolicy.effectiveTo;
     if (retro) Object.assign(body, reviewed ? { review:review?.revision } : { preview:true });
     if (assigning) {
       body.employeeIds = selected;
@@ -65,15 +67,19 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
       body.roles = (fields.roles ?? "EMPLOYEE").split(",").filter(Boolean);
       body.departmentIds = (fields.roles ?? "EMPLOYEE").split(",").includes("MANAGER") ? (fields.departmentIds ?? "").split(",").filter(Boolean) : [];
     }
-    if (action === "policy.create" || updatingPolicy || revisingPastPolicy) body.settings = Object.fromEntries(Object.entries(defaultSettings).map(([key, value]) => [key, fields[`policy.${key}`] ?? value]));
+    if (action === "policy.create" || updatingPolicy) body.settings = Object.fromEntries(Object.entries(defaultSettings).map(([key, value]) => [key, fields[`policy.${key}`] ?? value]));
     if (action === "employee.status") body.active = fields.active === "true";
     if (action === "workplace.save") body.networks = (fields.networks ?? "").split(/\s+/).filter(Boolean);
     try {
       const response = await fetch("/api/admin/configuration", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
-      if (retro && !reviewed) { setReview({...result.preview,key:reviewKey}); return; }
-      setMessage(assigning ? `${selected.length}명의 ${action === "policy.assign" ? "정책 배정을" : "부서 배치를"} 저장했습니다.` : revisingPastPolicy ? "정책 소급 적용을 저장했습니다." : updatingPolicy ? "예약 정책을 저장했습니다." : "저장했습니다. 본인 계정·권한 변경 시 다시 로그인하세요.");
+      if (retro && !reviewed) {
+        if (!result.preview) throw new Error("소급 영향을 불러오지 못했습니다.");
+        setReview({...result.preview,key:reviewKey});
+        return;
+      }
+      setMessage(assigning ? `${selected.length}명의 ${action === "policy.assign" ? "정책 배정을" : "부서 배치를"} 저장했습니다.` : action === "policy.create" ? "정책 새 버전을 저장했습니다." : updatingPolicy ? "예약 정책을 저장했습니다." : "저장했습니다. 본인 계정·권한 변경 시 다시 로그인하세요.");
       setReview(undefined);
       await load(); await onSaved();
     } catch (e) { setError(e instanceof Error ? e.message : "저장에 실패했습니다."); }
@@ -104,16 +110,16 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
       {action === "employee.status" && <label>변경할 계정 상태<select aria-label="변경할 계정 상태" required value={fields.active ?? ""} onChange={e => set("active", e.target.value)}><option value="">선택하세요</option><option value="true">활성</option><option value="false">비활성</option></select></label>}
       {action === "password.reset" && <>{input("password", "임시 비밀번호", "password", true)}<p>12~128자. 기존 세션을 종료하고 다음 로그인에서 비밀번호 변경을 요구합니다.</p></>}
       {action === "workplace.save" && <>{input("name", "근무지명", "text", true)}<LocationPicker key={fields.id ?? "new"} latitude={fields.latitude ?? ""} longitude={fields.longitude ?? ""} disabled={busy} onChange={(latitude, longitude) => setFields(f => ({ ...f, latitude, longitude }))} /><label>허용 CIDR (한 줄에 하나)<textarea value={fields.networks ?? ""} onChange={e => set("networks", e.target.value)} /></label><p>GPS 반경 100m 고정. 저장 이후 요청에 적용하며 과거 검증 증거는 보존합니다. CIDR을 비우면 PC 출퇴근이 허용되지 않습니다.</p></>}
-      {(action === "policy.create" || updatingPolicy || revisingPastPolicy) && <>{updatingPolicy ? <p>{fields.name} v{fields.version} · 적용 시작일 {fields.effectiveFrom}</p> : revisingPastPolicy ? <p>기존 정책 {fields.name} v{fields.version} · 해당 기간에 이 정책이 배정된 직원에게 적용합니다.</p> : <>{input("name", "정책명", "text", true)}<label>기존 정책에서 새 버전 생성<select value="" onChange={e => { const policy = data.policies.filter(p => p.name === e.target.value).sort((a, b) => b.version - a.version)[0]; setFields(f => ({ ...f, name: e.target.value, ...policyFields(policy) })); }}><option value="">기존 정책 선택</option>{[...new Set(data.policies.map(p => p.name))].map(name => <option key={name}>{name}</option>)}</select></label><p>등록한 설정을 적용 시작일부터 사용합니다. 기본값은 실근로 480분 · 휴게 60분 · 반차 240분 · 배율 1.0/1.5/2.0입니다. 선택하지 않은 정책은 미정으로 유지합니다.</p></>}
+      {(action === "policy.create" || updatingPolicy) && <>{updatingPolicy ? <p>{fields.name} v{fields.version} · 적용 시작일 {fields.effectiveFrom}</p> : <>{input("name", "정책명", "text", true)}<label>기존 정책에서 새 버전 생성<select value="" onChange={e => { const policy = data.policies.filter(p => p.name === e.target.value).sort((a, b) => b.version - a.version)[0]; setFields(f => ({ ...f, name: e.target.value, ...policyFields(policy) })); }}><option value="">기존 정책 선택</option>{[...new Set(data.policies.map(p => p.name))].map(name => <option key={name}>{name}</option>)}</select></label><p>등록한 설정을 적용 시작일부터 사용합니다. 기본값은 실근로 480분 · 휴게 60분 · 반차 240분 · 배율 1.0/1.5/2.0입니다. 선택하지 않은 정책은 미정으로 유지합니다.</p></>}
       {policyFieldGroups.map(group => <fieldset key={group.title} className="ws-policy-group"><legend>{group.title}</legend><div className="ws-config-fields">
       {group.base.map(key => { const definition = basePolicyFields[key]; return <label key={key}>{definition.label}<input name={key} type={definition.type} required min={definition.type === "number" ? 0 : undefined} max={definition.type === "number" ? 1440 : undefined} value={fields[key] ?? definition.default} onChange={e => set(key, e.target.value)} /></label>; })}
       {group.choices.map(key => { const definition = choices[key]; return <label key={key}>{definition.label}<select aria-label={definition.label} name={`policy.${key}`} value={fields[`policy.${key}`] ?? "UNDECIDED"} onChange={e => set(`policy.${key}`, e.target.value)}>{Object.entries(definition.options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>; })}
       {group.numbers.map(key => { const definition = numberSettings[key]; return <label key={key}>{definition.label}<input type="number" min={definition.min} max={definition.max} step="1" name={`policy.${key}`} value={fields[`policy.${key}`] ?? ""} onChange={e => set(`policy.${key}`, e.target.value)} /></label>; })}
       {group.decimals.map(key => <label key={key}>{decimalSettings[key]}<input type="text" inputMode="decimal" name={`policy.${key}`} value={fields[`policy.${key}`] ?? ""} onChange={e => set(`policy.${key}`, e.target.value)} /></label>)}
       </div></fieldset>)}
-      {action === "policy.create" && <><p>승인・정정 재생・공휴일 수집・알림・세금 연동은 설정 등록과 별도 기능입니다. 승인 필요 시 승인 기능이 연결될 때까지 금액 확정을 보류합니다. 같은 이름의 이전 정책과 직원 배정은 새 적용일에 전환합니다.</p><p>전환 대상: {data.assignments.filter(a => data.policies.some(p => p.id === a.workPolicyId && p.name === fields.name) && (!a.effectiveTo || a.effectiveTo > (fields.effectiveFrom ?? ""))).map(a => people.find(p => p.id === a.employeeId)?.name ?? a.employeeId).join(", ") || "없음"} · 적용일 {fields.effectiveFrom || "미선택"}</p></>}</>}
+      {action === "policy.create" && <><p>승인・정정 재생・공휴일 수집・알림・세금 연동은 설정 등록과 별도 기능입니다. 승인 필요 시 승인 기능이 연결될 때까지 금액 확정을 보류합니다. 같은 이름의 이전 정책과 직원 배정은 새 적용일에 전환합니다.</p><p>전환 대상: {data.assignments.filter(a => data.policies.some(p => p.id === a.workPolicyId && p.name === fields.name?.trim() && (!overlappingPolicy || p.id === overlappingPolicy.id)) && (!a.effectiveTo || a.effectiveTo > (fields.effectiveFrom ?? "")) && (!overlappingPolicy?.effectiveTo || a.effectiveFrom < overlappingPolicy.effectiveTo)).map(a => people.find(p => p.id === a.employeeId)?.name ?? a.employeeId).join(", ") || "없음"} · 적용일 {fields.effectiveFrom || "미선택"}</p></>}</>}
       {action === "policy.assign" && <>{options("workPolicyId", "배정 정책", data.policies.map(p => ({ id: p.id, name: `${p.name} v${p.version} (${p.effectiveFrom}~${p.effectiveTo ?? "종료 없음"})` })), true)}{!retro && <p>새 적용 시작일에 걸친 기존 배정은 해당 날짜에 종료됩니다. 새 배정 종료 후 이전 정책이 자동 복원되지 않습니다. 열린 근무와 과거 계산은 변경하지 않습니다.</p>}</>}
-      {(action === "policy.create" || action === "policy.assign" || revisingPastPolicy) && <>{input("effectiveFrom", "적용 시작일", "date", true)}{input("effectiveTo", "적용 종료일 (제외)", "date", Boolean(retro))}{(historic || revisingPastPolicy) && input("reason","소급 사유","text",true)}{retro && <p>지정 기간에 해당하는 배정만 전환합니다. 종료 근무는 재계산하며 확정 정산은 차액 검토 대상으로 표시합니다.</p>}</>}
+      {(action === "policy.create" || action === "policy.assign") && <>{input("effectiveFrom", "적용 시작일", "date", true)}{overlappingPolicy ? <label>기존 정책 종료일 (제외)<input name="effectiveTo" value={overlappingPolicy.effectiveTo ?? "종료 없음"} readOnly /></label> : input("effectiveTo", "적용 종료일 (제외)", "date", Boolean(retro))}{(historic) && input("reason","소급 사유","text",true)}{retro && <p>지정 기간에 해당하는 배정만 전환합니다. 종료 근무는 재계산하며 확정 정산은 차액 검토 대상으로 표시합니다.</p>}</>}
       {action === "department.assign" && <p><strong>배치할 부서 · {departmentNames.get(request.departmentId ?? "")}</strong><br />선택한 직원의 소속이 변경되며 해당 직원은 다시 로그인해야 합니다.</p>}
       {assigning && <fieldset className="ws-config-choices ws-employee-picker">
         <legend>{action === "policy.assign" ? "정책을 배정할 직원" : "부서에 배치할 직원"} · {selected.length}명 선택</legend>
@@ -126,7 +132,7 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
         {selected.length >= 100 && <p>한 번에 100명까지 선택할 수 있습니다.</p>}
       </fieldset>}
       {reviewed && review && <div><ul>{review.summary.map((line,i) => <li key={i}>{line}</li>)}</ul>{review.settlementMonths.map(m => <a key={m.month} href={`/admin/settlements?month=${m.month}`}>{m.month} {m.finalized ? "차액 검토" : "정산 재계산"} </a>)}</div>}
-      <div className="ws-config-actions"><button type="submit" disabled={busy || (assigning && !selected.length) || (action === "workplace.save" && (!fields.latitude || !fields.longitude))}>{busy ? "저장 중…" : retro ? reviewed ? "소급 적용" : "소급 영향 확인" : assigning ? `${selected.length}명 ${action === "policy.assign" ? "정책 배정" : "부서 배치"}` : "변경 저장"}</button></div>
+      <div className="ws-config-actions"><button type="submit" disabled={busy || (assigning && !selected.length) || (action === "workplace.save" && (!fields.latitude || !fields.longitude))}>{busy ? "저장 중…" : retro ? reviewed ? overlappingPolicy ? "새 버전 생성 및 소급 적용" : "소급 적용" : "소급 영향 확인" : assigning ? `${selected.length}명 ${action === "policy.assign" ? "정책 배정" : "부서 배치"}` : "변경 저장"}</button></div>
       </fieldset>
     </form>}
   </section>;
@@ -134,10 +140,9 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
 
 function targetFields(data: Configuration, action: Action, id: string): Fields {
     let values: Fields = { id };
-    if (action === "policy.create" || action === "policy.update" || action === "policy.retroactive") {
+    if (action === "policy.create" || action === "policy.update") {
       const policy = data.policies.find(p => p.id === id);
       values = { ...policyFields(policy), name: policy?.name ?? "" };
-      if (action === "policy.retroactive" && policy) values = { ...values, id, version: String(policy.version) };
       if (action === "policy.update" && policy) values = { ...values, id, version: String(policy.version), effectiveFrom: policy.effectiveFrom };
     } else if (action === "department.save") {
       const d = data.departments.find(d => d.id === id);

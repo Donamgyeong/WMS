@@ -2,6 +2,7 @@ import { beforeEach, afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { testPool, seed, initialPassword } from "../fixtures";
 import { seedAttendance } from "../attendance-fixtures";
+import type { Principal } from "../../src/modules/identity/domain";
 const pool = testPool();
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.BETTER_AUTH_URL = "http://localhost:3002";
@@ -35,6 +36,30 @@ describe("근태 기록 API와 DB", () => {
     expect(rows[0].status).toBe("UNRESOLVED");
     await expect(pool.query("UPDATE attendance_events SET source='MOBILE'")).rejects.toThrow(/append-only/);
     expect((await send(input())).status).toBe(409);
+  });
+  it("근무 중 정책 새 버전을 소급 적용하면 퇴근 후 재계산한다", async () => {
+    expect((await send(input())).status).toBe(201);
+    const { getDb } = await import("../../src/db");
+    const { changeConfiguration, getConfiguration } = await import("../../src/modules/admin-management/service");
+    const db = getDb();
+    const actor: Principal = {
+      userId: "admin", employeeId: "admin", name: "admin", email: "admin@example.com",
+      roles: ["ADMIN"], departmentIds: [], mustChangePassword: false,
+    };
+    const revision = (await getConfiguration(db, actor)).revision;
+    const body = {
+      action: "policy.create", name: "기본", effectiveFrom: "2021-11-04",
+      revision, reason: "근무 시간 정정", dailyWorkMinutes: 420,
+    };
+    const result = await changeConfiguration(db, actor, { ...body, preview: true });
+    if (!("preview" in result)) throw new Error("소급 영향 검토 결과가 없습니다.");
+    const { id } = await changeConfiguration(db, actor, { ...body, review: result.preview.revision });
+    expect((await pool.query("select work_policy_id from work_sessions")).rows).toEqual([{ work_policy_id: "standard" }]);
+    expect((await send(input("CLOCK_OUT"))).status).toBe(201);
+    expect((await pool.query("select work_policy_id, calculation_version from work_sessions order by calculation_version")).rows).toEqual([
+      { work_policy_id: "standard", calculation_version: 1 },
+      { work_policy_id: id, calculation_version: 2 },
+    ]);
   });
   it("동일 요청 재전송·다른 내용 충돌·동시 출근", async () => {
     const body = input();

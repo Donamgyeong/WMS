@@ -55,6 +55,32 @@ test("관리자가 부서·직원을 등록하고 근무지와 정책을 편집�
   await page.screenshot({ path: "test-results/configuration-mobile.png", fullPage: true });
 });
 for (const width of [1440, 1024, 390, 320]) {
+  test(`새 버전에서 소급 적용을 확인한다 (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const end = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+    await pool.query("update work_policies set effective_to=$1 where id='standard'", [end]);
+    await pool.query("update employee_policy_assignments set effective_to=$1 where work_policy_id='standard'", [end]);
+    await login(page);
+    await page.goto("/admin/settings");
+    const policies = page.getByRole("region", { name: "근무 정책", exact: true });
+    await expect(policies.getByRole("button", { name: /수정 후 소급 적용/ })).toHaveCount(0);
+    await policies.getByRole("button", { name: "기본 새 버전 만들기", exact: true }).click();
+    const editor = page.getByRole("region", { name: "관리 데이터 편집" });
+    await editor.getByLabel("적용 시작일").fill("2021-11-04");
+    const endField = editor.getByLabel("기존 정책 종료일 (제외)");
+    await expect(endField).toHaveValue(end);
+    await expect(endField).not.toBeEditable();
+    await editor.getByLabel("소급 사유").fill("기존 정책 근무시간 정정");
+    await editor.getByRole("button", { name: "소급 영향 확인" }).click();
+    const apply = editor.getByRole("button", { name: "새 버전 생성 및 소급 적용" });
+    await expect(apply).toBeVisible();
+    expect((await pool.query("select version from work_policies where name='기본'")).rows).toEqual([{ version: 1 }]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await apply.click();
+    await expect(editor.getByRole("status")).toHaveText("정책 새 버전을 저장했습니다.");
+    await page.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(policies).toBeVisible();
+  });
   test(`예약 정책을 같은 버전에 수정한다 (${width}px)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const start = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);

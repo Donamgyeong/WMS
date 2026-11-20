@@ -140,7 +140,7 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
       await tx.delete(s.workplaceIpRanges).where(eq(s.workplaceIpRanges.workplaceId, id));
       // PostgreSQL cidr validates host bits and canonicalizes IPv6.
       for (const ipNetwork of networks(b.networks)) await tx.insert(s.workplaceIpRanges).values({ id: randomUUID(), workplaceId: id, ipNetwork });
-    } else if (action === "policy.update" || action === "policy.retroactive") {
+    } else if (action === "policy.update") {
       const policy = data.policies.find(p => p.id === id);
       if (!policy) throw new ConfigurationError(404, "정책을 찾을 수 없습니다.");
       const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
@@ -162,20 +162,6 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
         if (error instanceof PolicySettingsError) fail(error.message);
         throw error;
       }
-      if (action === "policy.retroactive") {
-        const { effectiveFrom, effectiveTo } = period(b.effectiveFrom, b.effectiveTo);
-        if (actor === "DATABASE_OPERATOR" || !effectiveTo || effectiveFrom > today || effectiveTo > today || effectiveFrom < policy.effectiveFrom || (policy.effectiveTo && effectiveTo > policy.effectiveTo)) {
-          throw new ConfigurationError(400, "소급 기간은 기존 정책 적용 기간 안에서 선택하고, 종료일은 오늘까지 지정하세요.");
-        }
-        const label = `${policy.name.slice(0, 180)} · 소급 ${effectiveFrom}~${effectiveTo}`;
-        let name = label;
-        for (let suffix = 2; data.policies.some(p => p.name === name); suffix++) name = `${label} (${suffix})`;
-        const { applyRetroactive } = await import("./retroactive");
-        return applyRetroactive(tx, actor.employeeId, data, [], randomUUID(), effectiveFrom, effectiveTo, b, {
-          sourceId: id,
-          values: { ...values, name, version: 1, effectiveFrom, effectiveTo },
-        });
-      }
       if (policy.effectiveFrom <= today) fail("적용이 시작된 정책은 새 버전을 만들어 변경하세요.");
       const [session] = await tx.select({ id: s.workSessions.id }).from(s.workSessions).where(eq(s.workSessions.workPolicyId, id)).limit(1);
       if (session) fail("근태 계산에 사용된 정책은 새 버전을 만들어 변경하세요.");
@@ -183,15 +169,27 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
     } else if (action === "policy.create") {
       const bounds = period(b.effectiveFrom, b.effectiveTo);
       const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
-      if (bounds.effectiveFrom <= today) {
-        text(b.reason,"소급 사유");
-        if (data.policies.some(p => p.name === b.name && (!p.effectiveTo || p.effectiveTo > bounds.effectiveFrom) && (!bounds.effectiveTo || p.effectiveFrom < bounds.effectiveTo))) fail("기존 정책 기간과 겹칩니다. 소급 전용 정책명으로 등록한 뒤 대상 직원을 배정하세요.");
-      }
       let settings, basePolicy;
       try { settings = parseSettings(b.settings); basePolicy = parseBasePolicy(b); } catch (error) { if (error instanceof PolicySettingsError) fail(error.message); throw error; }
       const name = text(b.name, "정책명");
       const version = Math.max(0, ...data.policies.filter(p => p.name === name).map(p => p.version)) + 1;
       const previous = data.policies.filter(p => p.name === name && (!bounds.effectiveTo || p.effectiveFrom < bounds.effectiveTo) && (!p.effectiveTo || p.effectiveTo > bounds.effectiveFrom));
+      const values = { name, version, ...bounds, ...basePolicy, settings, halfDayBreakMinutes: settings.halfDayBreakMinutes, holidayMultiplier: settings.holidayMultiplier, unresolvedPolicies: unresolvedSettings(settings) };
+      if (bounds.effectiveFrom <= today) {
+        text(b.reason, "소급 사유");
+        if (previous.length) {
+          if (actor === "DATABASE_OPERATOR") return fail("관리자 화면에서 소급 영향을 확인하세요.");
+          const source = previous.find(p => p.effectiveFrom < bounds.effectiveFrom);
+          if (!source) return fail("소급 시작일은 기존 버전의 시작일보다 이후여야 합니다.");
+          if (bounds.effectiveTo && bounds.effectiveTo !== source.effectiveTo) fail("소급 적용 종료일은 기존 버전의 종료일과 같아야 합니다.");
+          const { applyRetroactive } = await import("./retroactive");
+          return applyRetroactive(tx, actor.employeeId, data, [], id, bounds.effectiveFrom, source.effectiveTo, b, {
+            sourceId: source.id,
+            values: { ...values, effectiveTo: source.effectiveTo },
+          });
+        }
+      }
+      if (b.preview === true || b.review !== undefined) fail("소급 적용할 기존 정책 기간이 없습니다.");
       for (const p of previous) {
         if (p.effectiveFrom >= bounds.effectiveFrom) fail("후속 정책 버전과 기간이 겹칩니다.");
         const affected = data.assignments.filter(a => a.workPolicyId === p.id && (!a.effectiveTo || a.effectiveTo > bounds.effectiveFrom));
@@ -200,7 +198,7 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
         await tx.update(s.workPolicies).set({ effectiveTo: bounds.effectiveFrom }).where(eq(s.workPolicies.id, p.id));
         for (const a of affected) await tx.update(s.employeePolicyAssignments).set({ effectiveTo: bounds.effectiveFrom }).where(eq(s.employeePolicyAssignments.id, a.id));
       }
-      await tx.insert(s.workPolicies).values({ id, name, version, ...bounds, ...basePolicy, settings, halfDayBreakMinutes: settings.halfDayBreakMinutes, holidayMultiplier: settings.holidayMultiplier, unresolvedPolicies: unresolvedSettings(settings) });
+      await tx.insert(s.workPolicies).values({ id, ...values });
       if (bounds.effectiveFrom <= today && actor !== "DATABASE_OPERATOR") await tx.insert(s.auditLogs).values({id:randomUUID(),actorId:actor.employeeId,action:"policy.create.retroactive",targetType:"WORK_POLICY",targetId:id,metadata:{reason:b.reason,...bounds}});
       for (const p of previous) for (const a of data.assignments.filter(a => a.workPolicyId === p.id && a.effectiveFrom < bounds.effectiveFrom && (!a.effectiveTo || a.effectiveTo > bounds.effectiveFrom))) {
         await tx.insert(s.employeePolicyAssignments).values({ id: randomUUID(), employeeId: a.employeeId, workPolicyId: id, effectiveFrom: bounds.effectiveFrom, effectiveTo: a.effectiveTo });

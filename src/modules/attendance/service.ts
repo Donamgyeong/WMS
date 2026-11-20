@@ -77,7 +77,7 @@ export async function recordAttendance(employeeId: string, input: Input, headers
     const [session] = await tx.select().from(workSessions).where(eq(workSessions.id, sessionId));
     await tx.update(workSessions).set({ clockOutAt: next === "FINISHED" ? now : null, actualWorkMinutes: String(result.actualWorkMinutes), breakMinutes: String(result.breakMinutes), status: next === "FINISHED" ? "UNRESOLVED" : "OPEN", inputSnapshot: { ...(session.inputSnapshot as object), eventIds: result.events.map(e => e.id) } }).where(eq(workSessions.id, sessionId));
     if (next === "FINISHED") {
-      const pending = await tx.execute(sql`select 1 from payroll.audit_logs where action='policy.retroactive' and metadata->'openSessions' ? ${sessionId} limit 1`);
+      const pending = await tx.execute(sql`select 1 from payroll.audit_logs where action in ('policy.retroactive', 'policy.update.retroactive', 'policy.create.retroactive') and metadata->'openSessions' ? ${sessionId} limit 1`);
       if (pending.rows.length) {
         const { recalculateInTransaction } = await import("@/modules/worktime/service");
         const { dayAfter } = await import("@/modules/worktime/engine");

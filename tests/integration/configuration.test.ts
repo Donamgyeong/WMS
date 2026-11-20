@@ -17,6 +17,10 @@ beforeEach(async () => { await seed(pool); await seedAttendance(pool); });
 afterAll(async () => { await pool.end(); await (globalThis as unknown as { wmsPool?: import("pg").Pool }).wmsPool?.end(); });
 describe("조직·계정·정책·근무지 변경", () => {
   it("수정한 정책을 검토한 기간의 원래 배정에만 적용하고 확정 정산을 보존한다", async () => {
+    await pool.query("update work_policies set effective_to='2021-11-07' where id='standard'");
+    await pool.query("insert into work_policies(id,name,version,effective_from) values('next','기본',2,'2021-11-07')");
+    await pool.query("update employee_policy_assignments set effective_to='2021-11-07' where work_policy_id='standard'");
+    await pool.query("insert into employee_policy_assignments(id,employee_id,work_policy_id,effective_from) values('next-assignment','manager','next','2021-11-07')");
     await pool.query("insert into work_policies(id,name,version,effective_from) values('other','다른 정책',1,'2020-01-01')");
     await pool.query("update employee_policy_assignments set effective_to='2021-11-05' where employee_id='employee'");
     await pool.query("insert into employee_policy_assignments(id,employee_id,work_policy_id,effective_from) values('other-assignment','employee','other','2021-11-05')");
@@ -25,7 +29,7 @@ describe("조직·계정·정책·근무지 변경", () => {
     try {
       const finalized = (await pool.query("select * from payroll.payroll_periods where period_start='2021-11-01'")).rows;
       const before = await getConfiguration(db, admin);
-      const body = { action: "policy.retroactive", id: "standard", effectiveFrom: "2021-11-04", effectiveTo: "2021-11-07", reason: "근무 시간 정정", dailyWorkMinutes: 420 };
+      const body = { action: "policy.create", name: "기본", effectiveFrom: "2021-11-04", effectiveTo: "2021-11-07", reason: "근무 시간 정정", dailyWorkMinutes: 420 };
       const result = await change({ ...body, preview: true });
       expect(result).toHaveProperty("preview");
       if (!("preview" in result)) throw new Error("소급 영향 검토 결과가 없습니다.");
@@ -35,18 +39,52 @@ describe("조직·계정·정책·근무지 변경", () => {
       await expect(change({ ...body, dailyWorkMinutes: 430, review: preview.revision })).rejects.toMatchObject({ status: 409 });
       await change({ ...body, review: preview.revision });
       const after = await getConfiguration(db, admin);
-      const policy = after.policies.find(p => p.id !== "standard" && p.id !== "other")!;
-      expect(policy).toMatchObject({ effectiveFrom: "2021-11-04", effectiveTo: "2021-11-07", dailyWorkMinutes: 420 });
-      expect(after.policies.find(p => p.id === "standard")).toEqual(before.policies.find(p => p.id === "standard"));
+      const policy = after.policies.find(p => p.name === "기본" && p.version === 3)!;
+      expect(policy).toMatchObject({ name: "기본", version: 3, effectiveFrom: "2021-11-04", effectiveTo: "2021-11-07", dailyWorkMinutes: 420 });
+      expect(after.policies.find(p => p.id === "standard")).toEqual({ ...before.policies.find(p => p.id === "standard"), effectiveTo: body.effectiveFrom });
+      expect(after.policies.find(p => p.id === "next")).toEqual(before.policies.find(p => p.id === "next"));
       expect(after.assignments.filter(a => a.employeeId === "employee").sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)).map(a => [a.workPolicyId, a.effectiveFrom, a.effectiveTo])).toEqual([
         ["standard", "2020-01-01", "2021-11-04"], [policy.id, "2021-11-04", "2021-11-05"], ["other", "2021-11-05", null],
       ]);
-      expect(after.assignments).toContainEqual(expect.objectContaining({ employeeId: "manager", workPolicyId: "standard", effectiveFrom: "2021-11-07" }));
+      expect(after.assignments).toContainEqual(expect.objectContaining({ employeeId: "manager", workPolicyId: "next", effectiveFrom: "2021-11-07" }));
       expect((await pool.query("select * from payroll.payroll_periods where period_start='2021-11-01'")).rows).toEqual(finalized);
-      expect((await pool.query("select metadata from payroll.audit_logs where action='policy.update.retroactive' and target_id=$1", [policy.id])).rows[0].metadata).toMatchObject({ sourcePolicyId: "standard", reason: body.reason });
+      expect((await pool.query("select metadata from payroll.audit_logs where action='policy.create.retroactive' and target_id=$1", [policy.id])).rows[0].metadata).toMatchObject({ sourcePolicyId: "standard", reason: body.reason });
     } finally {
       await pool.query("truncate payroll.payroll_periods cascade");
     }
+  });
+  it.each([future(10), null])("소급 수정 정책과 배정에 기존 정책 종료일 %s을 적용한다", async effectiveTo => {
+    await pool.query("update work_policies set effective_to=$1 where id='standard'", [effectiveTo]);
+    await pool.query("update employee_policy_assignments set effective_to=$1 where work_policy_id='standard'", [effectiveTo]);
+    const body = {
+      action: "policy.create", name: "기본", effectiveFrom: "2021-11-04",
+      reason: "근무 시간 정정",
+    };
+    const result = await change({ ...body, preview: true });
+    if (!("preview" in result)) throw new Error("소급 영향 검토 결과가 없습니다.");
+    await expect(change(body)).rejects.toMatchObject({ status: 409 });
+    await change({ ...body, review: result.preview.revision });
+    const after = await getConfiguration(db, admin);
+    const policy = after.policies.find(p => p.id !== "standard")!;
+    expect(policy).toMatchObject({ effectiveFrom: body.effectiveFrom, effectiveTo });
+    const assignments = after.assignments.filter(a => a.employeeId === "employee")
+      .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+    expect(assignments.map(a => [a.workPolicyId, a.effectiveFrom, a.effectiveTo])).toEqual([
+      ["standard", "2020-01-01", body.effectiveFrom],
+      [policy.id, body.effectiveFrom, effectiveTo],
+    ]);
+  });
+  it("배정이 없는 정책도 새 버전으로 소급 전환하며 별도 소급 생성 요청을 거부한다", async () => {
+    await pool.query("delete from employee_policy_assignments where work_policy_id='standard'");
+    const body = { action: "policy.create", name: "기본", effectiveFrom: "2021-11-04", reason: "정책 이력 정정" };
+    await expect(change({ ...body, action: "policy.retroactive", id: "standard" })).rejects.toThrow("지원하지 않는 작업");
+    const result = await change({ ...body, preview: true });
+    if (!("preview" in result)) throw new Error("소급 영향 검토 결과가 없습니다.");
+    expect(result.preview.summary).toEqual([]);
+    const { id } = await change({ ...body, review: result.preview.revision });
+    expect((await getConfiguration(db, admin)).policies.find(p => p.id === id)).toMatchObject({
+      name: "기본", version: 2, effectiveFrom: body.effectiveFrom, effectiveTo: null,
+    });
   });
   it("예약 정책 설정을 같은 버전에 저장하고 기존 배정과 적용된 정책을 보존한다", async () => {
     const start = future(10);

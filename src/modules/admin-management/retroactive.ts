@@ -4,17 +4,16 @@ import * as s from "@/db/schema";
 import type { Tx } from "@/modules/worktime/repository";
 import { recalculateInTransaction } from "@/modules/worktime/service";
 import { dayAfter } from "@/modules/worktime/engine";
-import { ConfigurationError, fail, text } from "./domain";
+import { ConfigurationError, text } from "./domain";
 import type { Configuration } from "./service";
 
 type PolicyDraft = { sourceId: string; values: Omit<typeof s.workPolicies.$inferInsert, "id"> };
 
-export async function applyRetroactive(tx: Tx, actorId: string, data: Configuration, ids: string[], policyId: string, from: string, to: string, body: Record<string, unknown>, draft?: PolicyDraft) {
+export async function applyRetroactive(tx: Tx, actorId: string, data: Configuration, ids: string[], policyId: string, from: string, to: string | null, body: Record<string, unknown>, draft?: PolicyDraft) {
   const reason = text(body.reason, "소급 사유");
-  const overlaps = data.assignments.filter(a => (draft ? a.workPolicyId === draft.sourceId : ids.includes(a.employeeId)) && a.effectiveFrom < to && (!a.effectiveTo || a.effectiveTo > from));
+  const overlaps = data.assignments.filter(a => (draft ? a.workPolicyId === draft.sourceId : ids.includes(a.employeeId)) && (!to || a.effectiveFrom < to) && (!a.effectiveTo || a.effectiveTo > from));
   if (draft) {
     ids = [...new Set(overlaps.map(a => a.employeeId))];
-    if (!ids.length) fail("선택한 기간에 이 정책이 배정된 직원이 없습니다.");
   }
   // Match the worktime recalculation lock order.
   await tx.select({ id: s.employees.id }).from(s.employees)
@@ -23,15 +22,15 @@ export async function applyRetroactive(tx: Tx, actorId: string, data: Configurat
   const changes = draft ? overlaps.map(a => ({
     employeeId: a.employeeId, workPolicyId: policyId,
     effectiveFrom: a.effectiveFrom > from ? a.effectiveFrom : from,
-    effectiveTo: a.effectiveTo && a.effectiveTo < to ? a.effectiveTo : to,
+    effectiveTo: a.effectiveTo && (!to || a.effectiveTo < to) ? a.effectiveTo : to,
   })) : ids.map(employeeId => ({ employeeId, workPolicyId: policyId, effectiveFrom: from, effectiveTo: to }));
-  const targetLabel = draft?.values.name ?? data.policies.find(p => p.id === policyId)?.name;
+  const targetLabel = draft ? `${draft.values.name} v${draft.values.version}` : data.policies.find(p => p.id === policyId)?.name;
   const sessions = await tx.selectDistinctOn([s.workSessions.employeeId,s.workSessions.workDate]).from(s.workSessions)
     .where(inArray(s.workSessions.employeeId, ids)).orderBy(s.workSessions.employeeId,s.workSessions.workDate,sql`${s.workSessions.calculationVersion} desc`);
   const localDate = (d: Date) => d.toLocaleDateString("sv-SE",{timeZone:"Asia/Seoul"});
   const impacted = sessions.filter(r => changes.some(a => a.employeeId === r.employeeId && (
-    (r.workDate >= a.effectiveFrom && r.workDate < a.effectiveTo) ||
-    (r.clockInAt && localDate(r.clockInAt) < a.effectiveTo && (!r.clockOutAt || localDate(r.clockOutAt) >= a.effectiveFrom))
+    (r.workDate >= a.effectiveFrom && (!a.effectiveTo || r.workDate < a.effectiveTo)) ||
+    (r.clockInAt && (!a.effectiveTo || localDate(r.clockInAt) < a.effectiveTo) && (!r.clockOutAt || localDate(r.clockOutAt) >= a.effectiveFrom))
   )));
   const openSessions = impacted.filter(r => !r.clockOutAt).map(r => r.id);
   const periods = await tx.select().from(s.payrollPeriods);
@@ -41,7 +40,7 @@ export async function applyRetroactive(tx: Tx, actorId: string, data: Configurat
     if (r.clockInAt) months.add(localDate(r.clockInAt).slice(0,7));
     if (r.clockOutAt) months.add(localDate(r.clockOutAt).slice(0,7));
   }
-  for (const p of periods) if (p.periodStart < to && p.periodEnd > from) months.add(p.periodStart.slice(0,7));
+  for (const p of periods) if ((!to || p.periodStart < to) && p.periodEnd > from) months.add(p.periodStart.slice(0,7));
   const summary = ids.map(id => {
     const days = impacted.filter(r => r.employeeId === id);
     const before = overlaps.filter(a => a.employeeId === id).map(a => data.policies.find(p => p.id === a.workPolicyId)).map(p => p && `${p.name} v${p.version}`);
@@ -56,17 +55,18 @@ export async function applyRetroactive(tx: Tx, actorId: string, data: Configurat
   if (body.preview === true) return { id:"", preview };
   if (body.review !== revision) throw new ConfigurationError(409,"소급 영향을 다시 확인하세요.");
   if (draft) {
+    await tx.update(s.workPolicies).set({ effectiveTo: from }).where(eq(s.workPolicies.id, draft.sourceId));
     await tx.insert(s.workPolicies).values({ ...draft.values, id: policyId });
   }
   for (const a of overlaps) {
     if (a.effectiveFrom < from) await tx.update(s.employeePolicyAssignments).set({effectiveTo:from}).where(eq(s.employeePolicyAssignments.id,a.id));
     else await tx.delete(s.employeePolicyAssignments).where(eq(s.employeePolicyAssignments.id,a.id));
-    if (!a.effectiveTo || a.effectiveTo > to) await tx.insert(s.employeePolicyAssignments).values({...a,id:randomUUID(),effectiveFrom:to});
+    if (to && (!a.effectiveTo || a.effectiveTo > to)) await tx.insert(s.employeePolicyAssignments).values({...a,id:randomUUID(),effectiveFrom:to});
   }
   const replacements = changes.map(a => ({ ...a, id: randomUUID() }));
-  await tx.insert(s.employeePolicyAssignments).values(replacements);
+  if (replacements.length) await tx.insert(s.employeePolicyAssignments).values(replacements);
   for (const r of impacted) if (r.clockOutAt) await recalculateInTransaction(tx,r.employeeId,{from:r.workDate,to:dayAfter(r.workDate)});
-  const id = randomUUID();
-  await tx.insert(s.auditLogs).values({id,actorId,action:draft ? "policy.update.retroactive" : "policy.retroactive",targetType:"WORK_POLICY",targetId:policyId,metadata:{reason,sourcePolicyId:draft?.sourceId,before:overlaps,after:replacements,openSessions,preview}});
-  return { id, preview };
+  const auditId = randomUUID();
+  await tx.insert(s.auditLogs).values({id:auditId,actorId,action:draft ? "policy.create.retroactive" : "policy.retroactive",targetType:"WORK_POLICY",targetId:policyId,metadata:{reason,sourcePolicyId:draft?.sourceId,before:overlaps,after:replacements,openSessions,preview}});
+  return { id: draft ? policyId : auditId, preview };
 }

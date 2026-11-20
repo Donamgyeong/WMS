@@ -108,13 +108,14 @@ export function CorrectionClient({ mode = "employee", initialSessionId, initialW
       </form>
       {preview && <section className="ws-correction-preview" aria-label="정정 변경 미리보기"><h3 ref={previewHeading} tabIndex={-1}>{preview.workDate} 변경 내용</h3><ul className="ws-row-list" aria-label="변경 내용">{preview.changes.map((change, i) => <li key={i}><ChangeDescription change={change} originals={baseline} /></li>)}</ul><FieldRows rows={[{ label: "신청 사유", value: preview.reason, wide: true }]} /><StatusMessage tone="info">승인 정책에 따라 반영하며, 정책 미정인 경우 반영을 보류합니다.</StatusMessage><div className="ws-inline-actions"><button className="ws-primary" disabled={busy} onClick={submit}>정정 신청</button><button className="ws-secondary" disabled={busy} onClick={() => setPreview(null)}>수정 계속하기</button></div></section>}
     </section>}
-    <section aria-label="정정 요청 목록"><h2>정정 요청</h2>{mode === "admin" && <label>처리 상태<select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="">전체</option><option value="PENDING">처리 대기</option><option value="UNDECIDED">정책 미정</option><option value="DONE">처리 완료</option></select></label>}{data && requests?.map(r => <article className="ws-live-card" id={`request-${r.id}`} key={r.id}>
+    <section aria-label="정정 요청 목록"><h2>정정 요청</h2>{mode === "admin" && <label>처리 상태<select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="">전체</option><option value="PENDING">처리 대기</option><option value="UNDECIDED">정책 미정</option><option value="DONE">처리 완료</option></select></label>}{data && requests?.map(r => { const history = data.history.filter(h => h.requestId === r.id); return <article className="ws-live-card" id={`request-${r.id}`} key={r.id}>
       <div className="ws-panel-heading"><h3>{r.employeeName} · 근무일 {r.workDate ?? "미확인"}</h3><span className={`ws-request-status ws-request-${r.status.toLowerCase()}`}>{displayValue(r.status)}</span></div>
       <FieldRows rows={[
         { label: "구분", value: r.approvalPolicy === directCorrectionPolicy ? "직권 정정" : "신청" },
         { label: r.approvalPolicy === directCorrectionPolicy ? "정정 일시" : "신청 일시", value: at(r.createdAt) },
-        ...(r.decidedByName ? [{ label: "처리자", value: r.decidedByName }, ...(r.decisionReason ? [{ label: "처리 사유", value: r.decisionReason, wide: true }] : [])] : []),
         { label: r.approvalPolicy === directCorrectionPolicy ? "정정 사유" : "신청 사유", value: r.reason, wide: true },
+        ...(history.length ? history.map(h => ({ label: `${displayValue(h.action)} · ${at(h.createdAt)}`, value: `${h.actorName}${h.reason ? ` · ${h.reason}` : ""}`, wide: true }))
+          : r.decidedByName ? [{ label: "처리자", value: r.decidedByName }, ...(r.decisionReason ? [{ label: "처리 사유", value: r.decisionReason, wide: true }] : [])] : []),
       ]} />
       <details><summary>신청 전 기록</summary>{r.beforeEvents.map(e => <p key={e.id}>{describe(e)}</p>)}</details>
       <ul className="ws-row-list" aria-label="변경 내용">{r.changes.map((change, i) => <li key={i}><ChangeDescription change={change} originals={r.beforeEvents} /></li>)}</ul>
@@ -122,7 +123,6 @@ export function CorrectionClient({ mode = "employee", initialSessionId, initialW
       {r.status === "APPROVED" && <StatusMessage tone="success">{mode === "admin" ? "근로시간 반영 완료 · 임금은 관리자 재계산이 필요합니다. 확정 정산은 별도 조정 검토 대상입니다." : "근로시간에 반영했습니다. 내 근태에서 결과를 확인할 수 있습니다."}</StatusMessage>}
       {mode === "admin" && r.status === "APPROVED" && r.workDate && <p><Link href={`/admin/settlements?employeeId=${encodeURIComponent(r.employeeId)}&month=${r.workDate.slice(0, 7)}`}>{r.employeeName} · {r.workDate.slice(0, 7)} 정산·별도 정정 검토 →</Link></p>}
       {mode === "admin" && data.canApprove && r.employeeId !== data.employeeId && ["PENDING", "UNDECIDED"].includes(r.status) && <div className="ws-live-filters"><label>처리 사유<input aria-label={`처리 사유 ${r.id}`} maxLength={2000} value={decisionReason[r.id] ?? ""} onChange={e => setDecisionReason(v => ({ ...v, [r.id]: e.target.value }))} /></label><button disabled={busy || r.status === "UNDECIDED" || !decisionReason[r.id]?.trim()} onClick={() => void mutate("decide", { id: r.id, decision: "APPROVED", reason: decisionReason[r.id] })}>승인</button><button className="ws-danger" disabled={busy || !decisionReason[r.id]?.trim()} onClick={() => void mutate("decide", { id: r.id, decision: "REJECTED", reason: decisionReason[r.id] })}>반려</button></div>}
-      {data.history.some(h => h.requestId === r.id) && <ul className="ws-row-list" aria-label="처리 이력">{data.history.filter(h => h.requestId === r.id).map(h => <li key={h.id}><FieldRows rows={[{ label: "일시", value: at(h.createdAt) }, { label: "처리자", value: h.actorName }, { label: "처리", value: displayValue(h.action) }, { label: "사유", value: h.reason, wide: true }]} /></li>)}</ul>}
-    </article>)}{requests?.length === 0 && <p>정정 요청이 없습니다.</p>}</section>
+    </article>; })}{requests?.length === 0 && <p>정정 요청이 없습니다.</p>}</section>
   </div>;
 }

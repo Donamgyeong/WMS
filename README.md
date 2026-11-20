@@ -36,7 +36,7 @@ docker compose exec app npm ci
 운영은 `compose.prod.yaml`(db·app·cloudflared)을 사용한다. 호스트 포트는 열지 않고 외부 공개는 Cloudflare Tunnel만 사용한다.
 
 사전 준비(최초 1회):
-1. NAS에 SSH 활성화, Docker(Compose v2) 설치. docker는 관리자 권한이 필요하므로 배포 계정이 `sudo`를 쓸 수 있어야 한다(스크립트가 sudo 비밀번호를 한 번 묻는다). 이미 권한이 있으면 `DEPLOY_SUDO=0`, docker 경로가 다르면 `DEPLOY_DOCKER`로 지정한다.
+1. NAS에 SSH 활성화, Docker(Compose v2) 설치. docker는 관리자 권한이 필요하므로 배포 계정이 `sudo`를 쓸 수 있어야 한다(스크립트가 sudo 비밀번호를 한 번 묻는다). 이미 권한이 있으면 `DEPLOY_SUDO=0`, sudo는 PATH를 제한하므로 스크립트가 NAS에서 docker 위치(`/usr/local/bin`, Synology Container Manager 경로 등)를 자동 탐색한다. 찾지 못하면 `DEPLOY_DOCKER=/경로/docker`로 지정한다(NAS에서 `which docker`로 확인).
 2. Cloudflare Zero Trust에서 터널을 만들고 토큰을 받는다. Public Hostname의 서비스는 `http://app:3000`.
 3. NAS의 `$DEPLOY_DIR/.env.production`(기본 `/volume1/docker/wms/.env.production`)을 [`.env.production.example`](.env.production.example)을 참고해 작성한다. `BETTER_AUTH_URL`은 공개 https 주소.
 

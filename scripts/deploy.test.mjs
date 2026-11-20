@@ -80,6 +80,32 @@ test('remote sudo scripts are quoted correctly and run end to end', () => {
   }
 });
 
+test('uses DEPLOY_DOCKER when docker is not on the restricted sudo PATH', () => {
+  const root = mkdtempSync(join(tmpdir(), 'wms-deploy-path-'));
+  try {
+    mkdirSync(join(root, 'bin'));
+    mkdirSync(join(root, 'opt'));
+    mkdirSync(join(root, 'nas/src'), { recursive: true });
+    writeFileSync(join(root, 'nas/.env.production'), '');
+    const stub = (dir, name, body) => { writeFileSync(join(root, dir, name), `#!/bin/sh\n${body}\n`); chmodSync(join(root, dir, name), 0o755); };
+    stub('bin', 'ssh', 'case "$*" in *"-O exit"*) exit 0;; esac\nfor a; do last=$a; done\nexec sh -c "$last"');
+    stub('bin', 'sudo', 'read pw\nshift 3\nexec env -i PATH=/usr/bin:/bin CALL_LOG="$CALL_LOG" "$@"'); // sudo의 제한된 PATH 재현
+    stub('opt', 'docker', 'echo "$*" >> "$CALL_LOG"');
+    const run = (extra) => spawnSync('bash', [script], {
+      cwd: tmpdir(), encoding: 'utf8', input: 'pw\n',
+      env: {
+        ...process.env, DEPLOY_HOST: 'h', DEPLOY_USER: 'u', DEPLOY_DIR: join(root, 'nas'),
+        PATH: `${join(root, 'bin')}:${process.env.PATH}`, CALL_LOG: join(root, 'calls'), ...extra,
+      },
+    });
+    const found = run({ DEPLOY_DOCKER: join(root, 'opt/docker') });
+    assert.equal(found.status, 0, found.stdout + found.stderr);
+    assert.match(readFileSync(join(root, 'calls'), 'utf8'), /db:migrate/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('compose.prod.yaml exposes no host ports', () => {
   const text = readFileSync(join(repoRoot, 'compose.prod.yaml'), 'utf8');
   assert.doesNotMatch(text, /^\s*ports:/m);

@@ -11,7 +11,7 @@ cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 : "${DEPLOY_USER:?DEPLOY_USER 필요}"
 DEPLOY_PORT=${DEPLOY_PORT:-22}
 DEPLOY_DIR=${DEPLOY_DIR:-/volume1/docker/wms}   # NAS 절대 경로(Synology 기본값)
-DEPLOY_DOCKER=${DEPLOY_DOCKER:-docker}          # docker 경로가 다르면 지정(예: /usr/local/bin/docker)
+DEPLOY_DOCKER=${DEPLOY_DOCKER:-}                # 비우면 NAS에서 자동 탐색. 직접 지정 예: /usr/local/bin/docker
 DEPLOY_SUDO=${DEPLOY_SUDO:-1}
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -35,7 +35,9 @@ remote() { ssh "${ssh_opts[@]}" "$target" "$@"; }
 # stdin은 sudo 비밀번호 전달에 쓰므로 -T로 TTY 할당을 끈다.
 run_docker() {
   local body quoted
-  body="cd '$DEPLOY_DIR/src' && C='$DEPLOY_DOCKER compose -f compose.prod.yaml --env-file ../.env.production' && $1"
+  # sudo는 PATH를 제한(secure_path)하므로 docker 위치를 직접 찾는다(Synology: /usr/local/bin 또는 ContainerManager 패키지).
+  local find_docker='D=$1; if [ -z "$D" ]; then for p in docker /usr/local/bin/docker /usr/bin/docker /volume1/@appstore/ContainerManager/usr/bin/docker /volume1/@appstore/Docker/usr/bin/docker; do if command -v "$p" >/dev/null 2>&1; then D=$p; break; fi; done; fi; [ -n "$D" ] || { echo "docker를 찾지 못했습니다. DEPLOY_DOCKER에 경로를 지정하세요." >&2; exit 127; }; case $D in */*) PATH=$(dirname "$D"):$PATH; export PATH;; esac'
+  body="set -- '$DEPLOY_DOCKER'; $find_docker; cd '$DEPLOY_DIR/src' && C=\"\$D compose -f compose.prod.yaml --env-file ../.env.production\" && $1"
   quoted=$(printf '%s' "$body" | sed "s/'/'\\\\''/g")
   if [ "$DEPLOY_SUDO" = 1 ]; then
     printf '%s\n' "$sudo_pw" | remote "sudo -S -p '' sh -c '$quoted'"

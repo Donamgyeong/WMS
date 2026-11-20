@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { configurationActions, detailSections, displayValue, isTechnicalCell, matchesList, monthRange, recordQuery } from "./management-ui";
+import { configurationActions, detailSections, displayValue, isTechnicalCell, matchesList, monthRange, recordQuery, shiftMonth } from "./management-ui";
 import { policyFieldGroups } from "@/modules/admin-management/policy-field-groups";
 import { basePolicyFields, choices, numberSettings, decimalSettings } from "@/modules/policy/settings";
 
@@ -54,4 +54,10 @@ it("정산 미확정 사유 코드는 사유별로 서로 다른 업무 문구�
   const { payrollReason } = await import("@/modules/payroll/reasons");
   const items = splitCellItems("미확정 사유", JSON.stringify(["ALLOCATION_UNDECIDED", "ROUNDING_UNDECIDED"]))!;
   expect(new Set(items.map(payrollReason)).size).toBe(2);
+});
+
+it("휴일 페이지 월 이동은 연도를 넘기고 해당 월 전체를 조회 범위로 만든다", () => {
+  expect(shiftMonth("2026-12", 1)).toBe("2027-01");
+  expect(shiftMonth("2027-01", -1)).toBe("2026-12");
+  expect(monthRange(shiftMonth("2026-11", 1))).toEqual({ from: "2026-12-01", to: "2027-01-01" });
 });

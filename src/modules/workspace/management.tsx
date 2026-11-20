@@ -13,7 +13,7 @@ import { ConfigurationDialog } from "@/modules/admin-management/dialog";
 import { useSearchParams } from "next/navigation";
 import { dashboardRange, dateTime } from "@/modules/dashboard/domain";
 import { parseManagementQuery } from "./management-domain";
-import { configurationActions, detailSections, displayValue, isTechnicalCell, matchesList, monthRange, nextDate, recordQuery, settlementListTitle, splitCellItems, settlementStatuses, type ListFilters } from "./management-ui";
+import { configurationActions, detailSections, displayValue, isTechnicalCell, matchesList, monthRange, nextDate, recordQuery, shiftMonth, settlementListTitle, splitCellItems, settlementStatuses, type ListFilters } from "./management-ui";
 import { payrollReason } from "@/modules/payroll/reasons";
 import { StatusMessage, errorText } from "./feedback";
 import { DirectCorrectionEditor } from "@/modules/attendance/direct-correction-editor";
@@ -33,12 +33,13 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
   const params = useSearchParams();
   const organization = route.key === "admin-organization", settings = route.key === "admin-settings";
   const contracts = route.key === "admin-contracts", settlements = route.key === "admin-settlements";
+  const holidayMonth = route.key === "admin-calendar", monthly = settlements || holidayMonth;
   const attendance = ["team-attendance", "team-detail", "admin-attendance"].includes(route.key);
   const [editing, setEditing] = useState<ConfigurationRequest | null>(null);
   const [query, setQuery] = useState<ManagementQuery>(() => {
     const range = dashboardRange(new Date());
     const linkedMonth = params.get("month");
-    const month = monthRange(settlements && linkedMonth && /^20\d{2}-(0[1-9]|1[0-2])$/.test(linkedMonth) ? linkedMonth : range.today.slice(0, 7));
+    const month = monthRange(monthly && linkedMonth && /^20\d{2}-(0[1-9]|1[0-2])$/.test(linkedMonth) ? linkedMonth : range.today.slice(0, 7));
     if (attendance && params.has("from") && params.has("to")) {
       const linked = new URLSearchParams({ from: params.get("from")!, to: params.get("to")! });
       if (params.get("employeeId")) linked.set("employeeId", params.get("employeeId")!);
@@ -91,13 +92,17 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
     setNotice(""); setDetail(undefined); setSelection(recordQuery(query, record));
   }
   function closeDetail() { detailController.current?.abort(); setSelection(null); setDetail(undefined); setDetailError(""); setDetailBusy(false); (trigger.current?.isConnected ? trigger.current : listHeading.current)?.focus(); trigger.current = null; }
-  function apply(event: React.FormEvent) {
+  function apply(event: React.FormEvent, targetMonth = month) {
     event.preventDefault();
     try {
-      const range = settlements ? monthRange(month) : contracts ? { from, to: nextDate(from) } : { from, to };
+      const range = monthly ? monthRange(targetMonth) : contracts ? { from, to: nextDate(from) } : { from, to };
       const next = parseManagementQuery(new URLSearchParams({ ...range, ...(employeeId ? { employeeId } : {}) }));
       setQuery(next); setFilters({ ...draft, search: draft.search.trim() }); setFilterVersion(v => v + 1); setNotice(""); closeDetail();
     } catch (e) { setError(e instanceof Error ? e.message : "조회 조건을 확인하세요."); }
+  }
+  function moveMonth(delta: number) {
+    const target = shiftMonth(month, delta);
+    setMonth(target); apply({ preventDefault() {} } as React.FormEvent, target);
   }
   async function recalculate() {
     if (!selection?.employeeId || !selection.workDate || recalculating) return;
@@ -111,12 +116,12 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
     finally { setRecalculating(false); }
   }
   const person = data?.employees.find(p => p.id === query.employeeId);
-  const context = `${person ? `${person.name} · ${person.department}` : "직원 전체"} · ${settings || organization ? "전체 이력" : contracts ? `${query.from} 기준` : settlements ? `${query.from.slice(0, 7)} 정산월` : `${query.from} ~ ${query.to} (종료일 제외)`}`;
+  const context = `${person ? `${person.name} · ${person.department}` : "직원 전체"} · ${settings || organization ? "전체 이력" : contracts ? `${query.from} 기준` : holidayMonth ? `${query.from.slice(0, 7)} 조회 월` : settlements ? `${query.from.slice(0, 7)} 정산월` : `${query.from} ~ ${query.to} (종료일 제외)`}`;
   return <div className="ws-live">
     <div className="ws-page-heading"><p className="ws-live-eyebrow">{area === "admin" ? "ADMIN" : "TEAM"} WORKSPACE</p><h1>{route.title}</h1><p>서울 시간 기준</p></div>
     {area === "admin" && (organization || settings) && <ConfigurationDialog request={editing} onClose={() => setEditing(null)} onSaved={refresh} />}
     <section className="ws-live-card" aria-label="조회 조건"><form className="ws-live-filters" onSubmit={apply}>
-      {settlements ? <label>정산월<input type="month" required value={month} onChange={e => setMonth(e.target.value)} /></label> : !organization && !settings && <>
+      {monthly ? <><label>{holidayMonth ? "조회 월" : "정산월"}<input type="month" required aria-label={holidayMonth ? "조회 월" : "정산월"} value={month} onChange={e => setMonth(e.target.value)} /></label>{holidayMonth && <><button className="ws-secondary" type="button" disabled={busy || !month} onClick={() => moveMonth(-1)}>이전 달</button><button className="ws-secondary" type="button" disabled={busy || !month} onClick={() => moveMonth(1)}>다음 달</button></>}</> : !organization && !settings && <>
         <label>{contracts ? "기준일" : "시작일"}<input type="date" required aria-label={contracts ? "기준일" : "시작일"} value={from} onChange={e => setFrom(e.target.value)} /></label>
         {!contracts && <label>종료일 (제외)<input type="date" required aria-label="종료일" value={to} onChange={e => setTo(e.target.value)} /></label>}
       </>}
@@ -125,7 +130,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
       <label>부서<select aria-label="부서" value={draft.department} onChange={e => setDraft(f => ({ ...f, department: e.target.value }))}><option value="">전체 부서</option>{data?.departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}{data?.employees.some(p => p.departmentId === null) && <option value="unassigned">부서 미배정</option>}</select></label>
       {attendance && <label>상태<select aria-label="상태" value={draft.status} onChange={e => setDraft(f => ({ ...f, status: e.target.value }))}><option value="">상태 전체</option><option value="WORKING">근무 중</option><option value="ON_BREAK">휴게 중</option><option value="FINISHED">퇴근 완료</option><option value="OPEN_SESSION">미종료</option></select></label>}
       {settlements && <label>상태<select aria-label="상태" value={draft.status} onChange={e => setDraft(f => ({ ...f, status: e.target.value }))}><option value="">상태 전체</option>{settlementStatuses.map(status => <option key={status} value={status}>{displayValue(status)}</option>)}</select></label>}
-      <button className="ws-primary" type="submit" disabled={busy}>{settlements ? "월 조회" : contracts ? "기준일 조회" : organization || settings ? "조회" : "기간 조회"}</button>
+      <button className="ws-primary" type="submit" disabled={busy}>{monthly ? "월 조회" : contracts ? "기준일 조회" : organization || settings ? "조회" : "기간 조회"}</button>
       <button className="ws-secondary" type="button" disabled={busy} onClick={() => void refresh()}>적용 조건 새로고침</button>
     </form><p>조건을 입력한 뒤 조회를 누르세요. 직원·부서는 직원 연결 목록에 적용하고, 내용 검색은 목록에만 적용합니다. 선택 기록의 상세 근거는 검색하지 않습니다.</p>
     <p aria-label="적용된 조회 조건">적용됨: {context}{filters.search && ` · 검색: ${filters.search}`}{filters.department && ` · 부서: ${data?.departments.find(d => d.id === filters.department)?.name ?? "부서 미배정"}`}{filters.status && ` · 상태: ${displayValue(filters.status)}`}</p></section>

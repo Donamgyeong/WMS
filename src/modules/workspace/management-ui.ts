@@ -16,6 +16,10 @@ export function monthRange(month: string) {
   const [year, number] = month.split("-").map(Number);
   return { from: `${month}-01`, to: `${number === 12 ? year + 1 : year}-${String(number === 12 ? 1 : number + 1).padStart(2, "0")}-01` };
 }
+export function shiftMonth(month: string, delta: number) {
+  const [year, number] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, number - 1 + delta, 1)).toISOString().slice(0, 7);
+}
 export function recordQuery(list: ManagementQuery, record: ManagementRow): ManagementQuery {
   return { ...list, ...(record.workDate ? { from: record.workDate, to: nextDate(record.workDate) } : {}), employeeId: record.employeeId, workDate: record.workDate, calculationId: record.calculationId };
 }

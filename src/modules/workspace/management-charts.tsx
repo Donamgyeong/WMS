@@ -42,6 +42,8 @@ export function ScheduleGrid({ data, filters, employeeId, edit }: { data: Manage
   }
   const month = selected.slice(0, 7);
   const visibleDates = edit ? dates.filter(d => d.startsWith(month)) : week;
+  const selectedHolidays = holidays.filter(r => r.cells[0] === selected);
+  const selectedLeaves = members.flatMap(person => onDay(selected, person.id).map(row => ({ person, row })));
   const offsetDays = new Date(visibleDates[0]).getUTCDay();
   return <section className="ws-live-card"><h2>{edit ? "월간 공통 휴일" : "부서 주간 일정"}</h2>
     <p>직원·부서 조건은 휴가·반차에 적용합니다. 내용 검색은 아래 조회 목록에 적용합니다.</p>
@@ -61,10 +63,11 @@ export function ScheduleGrid({ data, filters, employeeId, edit }: { data: Manage
       })}</div> :
       <div className="ws-schedule-scroll"><table><caption>직원별 휴가·반차</caption><thead><tr><th>직원</th>{week.map(day => <th key={day}><button className="ws-secondary" onClick={() => setSelected(day)}>{day.slice(5)}<br />{dayLabel(day)}</button></th>)}</tr></thead>
       <tbody>{members.map(p => <tr key={p.id}><th scope="row">{p.name}</th>{week.map(day => <td key={day}>{onDay(day,p.id).map(r => (r.cells[1] === "HALF_DAY" ? "반차" : "휴가") + " · " + displayValue(r.cells[4])).join(", ") || "—"}</td>)}</tr>)}</tbody></table></div>}
-    <h3>{selected} · {dayLabel(selected)}</h3>
-    {holidays.filter(r => r.cells[0] === selected).map(r => <p key={r.id}>{r.cells[1]} · 출처 {displayValue(r.cells[6])}</p>)}
-    <ul>{members.flatMap(p => onDay(selected,p.id).map(r => <li key={r.id}>{p.name} · {r.cells[1] === "HALF_DAY" ? "반차" : "휴가"} · {displayValue(r.cells[4])}</li>))}</ul>
-    {!members.some(p => onDay(selected,p.id).length) && <p>해당 날짜에 등록된 휴가·반차가 없습니다.</p>}
+    <section className="ws-day-detail" aria-label={`${selected} 일정`}>
+      <header><h3>{selected} ({["일","월","화","수","목","금","토"][new Date(selected).getUTCDay()]})</h3><span className="ws-day-kind" data-kind={holidays.some(r => r.cells[0] === selected) ? "holiday" : dayLabel(selected) === "휴무일" ? "weekend" : "weekday"}>{dayLabel(selected)}</span></header>
+      <div><h4>휴일</h4>{selectedHolidays.length ? <ul>{selectedHolidays.map(r => <li key={r.id}><strong>{r.cells[1]}</strong><span>출처 {displayValue(r.cells[6])}</span></li>)}</ul> : <p>등록된 휴일이 없습니다.</p>}</div>
+      <div><h4>휴가·반차</h4>{selectedLeaves.length ? <ul>{selectedLeaves.map(({ person, row }) => <li key={row.id}><strong>{person.name}</strong><span>{row.cells[1] === "HALF_DAY" ? "반차" : "휴가"} · {displayValue(row.cells[4])}</span></li>)}</ul> : <p>해당 날짜에 등록된 휴가·반차가 없습니다.</p>}</div>
+    </section>
     {edit && <ActionDialog title="공통 휴일 등록·변경"><CalendarEditor key={selected} initialDate={selected} onSaved={edit} /></ActionDialog>}
   </section>;
 }

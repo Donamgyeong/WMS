@@ -48,3 +48,10 @@ describe("관리자 목록과 상세의 조회 계약", () => {
     }
   });
 });
+
+it("정산 미확정 사유 코드는 사유별로 서로 다른 업무 문구가 된다", async () => {
+  const { splitCellItems } = await import("./management-ui");
+  const { payrollReason } = await import("@/modules/payroll/reasons");
+  const items = splitCellItems("미확정 사유", JSON.stringify(["ALLOCATION_UNDECIDED", "ROUNDING_UNDECIDED"]))!;
+  expect(new Set(items.map(payrollReason)).size).toBe(2);
+});

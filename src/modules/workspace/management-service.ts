@@ -1,6 +1,6 @@
 import { isPayrollEmployee } from "@/modules/payroll/eligibility";
 import { sumAmounts } from "@/modules/settlement/domain";
-import { payrollReason, payrollWarning } from "@/modules/payroll/reasons";
+import { payrollWarning } from "@/modules/payroll/reasons";
 import { roleLabel } from "@/modules/identity/role-labels";
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
@@ -118,7 +118,7 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
   } else if (key === "admin-settlements") {
     const periods = await db.select().from(s.payrollPeriods).where(sql`${s.payrollPeriods.periodStart} < ${query.to}::date and ${s.payrollPeriods.periodEnd} > ${query.from}::date`).orderBy(desc(s.payrollPeriods.periodStart));
     const periodIds = periods.map(p => p.id);
-    const calculations = await db.select().from(s.payrollCalculations).where(and(employeeScope(s.payrollCalculations.employeeId), periodIds.length ? inArray(s.payrollCalculations.payrollPeriodId, periodIds) : sql`false`)).orderBy(desc(s.payrollCalculations.calculationVersion));
+    const calculations = await db.select().from(s.payrollCalculations).where(and(employeeScope(s.payrollCalculations.employeeId), isPayrollEmployee(s.payrollCalculations.employeeId), periodIds.length ? inArray(s.payrollCalculations.payrollPeriodId, periodIds) : sql`false`)).orderBy(desc(s.payrollCalculations.calculationVersion));
     const latest = new Map<string, typeof calculations[number]>();
     const finalizations = periodIds.length ? await db.select().from(s.payrollFinalizations).where(inArray(s.payrollFinalizations.payrollPeriodId, periodIds)) : [];
     const finalTargets = new Map(finalizations.map(f => [f.payrollPeriodId, new Set(f.targets.map(t => t.calculationId))]));
@@ -130,7 +130,7 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
       if (!latest.has(key)) latest.set(key, c);
     }
     const calculationWarnings = (c: typeof calculations[number]) => ((c.inputSnapshot as { result?: { warnings?: { code: string; workDate: string; actualMinutes: number; requiredMinutes: number }[] } }).result?.warnings ?? []).map(payrollWarning).join(" · ") || "—";
-    const calculationRow = (c: typeof calculations[number]) => row(c.id, [names.get(c.employeeId), periods.find(p => p.id === c.payrollPeriodId)?.periodStart, c.status, c.calculationVersion, minutes(c.overtimeMinutes), minutes(c.includedOvertimeMinutes), minutes(c.payableOvertimeMinutes), money(c.additionalOvertimePay), money(c.totalCalculatedPay), c.unresolvedReasons.map(payrollReason), calculationWarnings(c)], { employeeId: c.employeeId, calculationId: c.id, allocationReasons: c.unresolvedReasons.map(payrollReason), allocation: { actual: numericMinutes(c.overtimeMinutes), included: numericMinutes(c.includedOvertimeMinutes), payable: numericMinutes(c.payableOvertimeMinutes) } });
+    const calculationRow = (c: typeof calculations[number]) => row(c.id, [names.get(c.employeeId), periods.find(p => p.id === c.payrollPeriodId)?.periodStart, c.status, c.calculationVersion, minutes(c.overtimeMinutes), minutes(c.includedOvertimeMinutes), minutes(c.payableOvertimeMinutes), money(c.additionalOvertimePay), money(c.totalCalculatedPay), c.unresolvedReasons, calculationWarnings(c)], { employeeId: c.employeeId, calculationId: c.id, allocation: { actual: numericMinutes(c.overtimeMinutes), included: numericMinutes(c.includedOvertimeMinutes), payable: numericMinutes(c.payableOvertimeMinutes) } });
     add("정산 기간", ["시작일", "종료일(제외)", "상태", "확정 시각"], periods.map(p => row(p.id, [p.periodStart, p.periodEnd, p.status, at(p.finalizedAt)])));
     const columns = ["직원·부서", "기간 시작", "상태", "버전", "실제 연장", "포괄 포함", "추가 대상", "추가 지급액", "세전 근로 산정액 (고정수당 포함)", "미확정 사유", "근무·휴게 경고"];
     add(settlementListTitle, columns, [...latest.values()].map(calculationRow));

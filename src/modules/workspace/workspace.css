@@ -364,3 +364,11 @@ details.ws-live-note ul { margin: 8px 0 0; padding-left: 18px; display: grid; ga
 .ws-event-line time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
 .ws-reason-list details > summary { font-size: 12px; }
 .ws-live-table .ws-reason-list { list-style: disc; }
+
+/* 정산·관리 화면 정렬: 헤더·표·액션 줄을 같은 기준선에 맞춘다. */
+.ws-live .ws-management-table td, .ws-live .ws-management-table th { vertical-align: top; text-align: left; }
+.ws-live .ws-management-table .ws-reason-list { min-width: 0; max-width: 360px; }
+.ws-live .ws-panel-heading > h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ws-live .ws-live-card > .ws-inline-actions, .ws-config-dialog .ws-inline-actions { align-items: center; justify-content: flex-start; }
+.ws-live .ws-result-head, .ws-live .ws-row-head { align-items: center; }
+.ws-live-card .ws-row-list > li > .ws-row-head + * { margin: 0; }

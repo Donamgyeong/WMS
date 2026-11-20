@@ -32,9 +32,9 @@ it("정산 시간과 금액 미확정을 독립적으로 표시한다", async ()
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { createElement } = await import("react");
   const { AllocationChart } = await import("./management-charts");
-  const row = { id:"calc", cells:Array(8).fill("미확정"), allocationReasons:["포괄 차감 순서 미정"], allocation:{ actual:1200, included:960, payable:240 } };
+  const row = { id:"calc", cells:Array(8).fill("미확정"), allocation:{ actual:1200, included:960, payable:240 } };
   const html = renderToStaticMarkup(createElement(AllocationChart, {row}));
-  expect(html).toContain("포괄 차감 순서 미정");
+  expect(html).not.toContain("미확정 사유");
   expect(html).toContain("width:80%");
   expect(html).toContain("width:20%");
   expect(html).toContain("추가 지급액 미확정");

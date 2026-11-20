@@ -1,4 +1,5 @@
 import { payrollRoster } from "@/modules/payroll/batch";
+import { isPayrollEmployee } from "@/modules/payroll/eligibility";
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
@@ -20,7 +21,9 @@ async function latestForPeriod(tx: Tx, periodId: string) {
   const all = await tx.select().from(s.payrollCalculations).where(eq(s.payrollCalculations.payrollPeriodId, periodId)).orderBy(asc(s.payrollCalculations.employeeId), desc(s.payrollCalculations.calculationVersion));
   const latest = new Map<string, typeof all[number]>();
   for (const row of all) if (!latest.has(row.employeeId)) latest.set(row.employeeId, row);
-  return [...latest.values()];
+  const { rows: admins } = await tx.execute<{ id: string }>(sql`select e.id from employees e where not ${isPayrollEmployee(sql`e.id`)}`);
+  const excluded = new Set(admins.map(a => a.id));
+  return [...latest.values()].filter(c => !excluded.has(c.employeeId));
 }
 async function periodView(tx: Tx, month: string) {
   const { from, to } = monthRange(month);

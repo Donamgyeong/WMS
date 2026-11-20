@@ -17,9 +17,7 @@ services:
       retries: 10
     restart: unless-stopped
   app:
-    build:
-      context: .
-      target: production
+    image: wms-app:${APP_TAG:?APP_TAG 필요(deploy.sh가 설정)}
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-wms}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-wms}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET 필요}
@@ -33,9 +31,7 @@ services:
     init: true
   hudy-sync:
     profiles: [hudy]
-    build:
-      context: .
-      target: production
+    image: wms-app:${APP_TAG:?APP_TAG 필요(deploy.sh가 설정)}
     command: ["npm", "run", "hudy:weekly"]
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-wms}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-wms}

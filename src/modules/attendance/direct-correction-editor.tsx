@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { dateTime, duration } from "@/modules/dashboard/domain";
 import Link from "next/link";
 import { recordLabels } from "@/modules/calendar/personal-ui";
 import { correctionChanges, localInputTime, type CorrectionDraft, type OriginalRecord } from "./correction-editor-domain";
@@ -21,9 +22,9 @@ async function readResponse(response: Response) {
 }
 
 function EventList({ title, events, totals }: { title: string; events: OriginalRecord[]; totals?: Totals | null }) {
-  const minutes = (n: number | null) => n === null ? "미확정" : `${Number(n.toFixed(2))}분`;
+  const minutes = (n: number | null) => n === null ? "미확정" : duration(n);
   return <section aria-label={title}><h4>{title}</h4>
-    {events.length ? <ul>{events.map(e => <li key={e.id}>{recordLabels[e.eventType]} · {new Date(e.occurredAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</li>)}</ul> : <p>기록이 없습니다.</p>}
+    {events.length ? <ul>{events.map(e => <li key={e.id}>{recordLabels[e.eventType]} · {dateTime(e.occurredAt)}</li>)}</ul> : <p>기록이 없습니다.</p>}
     {totals && <p>실근로 {minutes(totals.actual)} · 휴게 {minutes(totals.breaks)} · 연장 {minutes(totals.overtime)}{totals.provisional && " · 잠정"}</p>}
   </section>;
 }

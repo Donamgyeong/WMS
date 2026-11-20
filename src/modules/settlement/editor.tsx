@@ -1,5 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
+import { dateTime } from "@/modules/dashboard/domain";
 import Link from "next/link";
 import { payrollReason, payrollWarningIssue } from "@/modules/payroll/reasons";
 import { FieldRows, IssueGroup, StatusMessage, errorText } from "@/modules/workspace/feedback";
@@ -121,7 +122,7 @@ export function SettlementActions({ month, calculationId, employeeName, finalize
           <h3>별도 정정 이력</h3>
           {data.adjustments.length ? <ul className="ws-row-list" aria-label="별도 정정 이력">{data.adjustments.map(a => <li key={a.id}>
             <div className="ws-row-head"><strong>{a.kind === "REVERSAL" ? "정정 취소 기록" : a.kind === "DIFFERENCE" ? "별도 정정" : "기존 조정"}</strong>{cancelled.has(a.id) && <span className="ws-chip ws-chip-warn">취소 기록 있음</span>}</div>
-            <FieldRows rows={[{ label: "금액", value: amount(a.amount) }, { label: "처리자", value: a.actorName }, { label: "일시", value: new Date(a.createdAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) }, { label: "사유", value: a.reason, wide: true }]} />
+            <FieldRows rows={[{ label: "금액", value: amount(a.amount) }, { label: "처리자", value: a.actorName }, { label: "일시", value: dateTime(a.createdAt) }, { label: "사유", value: a.reason, wide: true }]} />
             {a.kind === "DIFFERENCE" && !cancelled.has(a.id) && !data.legacy && <button className="ws-secondary" type="button" disabled={busy} onClick={() => { setReversal(a.id); setReview(undefined); setReason(""); setMessage(""); submission.current = null; }}>이 기록 정정 취소</button>}
             <details><summary>기록 근거 기술 상세</summary><pre className="ws-live-json">{JSON.stringify(a.basisSnapshot, null, 2)}</pre></details>
           </li>)}</ul> : <p>등록된 별도 정정이 없습니다.</p>}

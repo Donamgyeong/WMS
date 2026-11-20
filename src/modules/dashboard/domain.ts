@@ -10,7 +10,11 @@ export function dashboardRange(now: Date) {
   return { today, from, to, upcomingTo };
 }
 export function duration(minutes: number) {
-  return `${Math.floor(minutes)}분`;
+  return `${Math.floor(minutes / 60)}시간 ${Math.floor(minutes % 60)}분`;
+}
+/** 초는 표시하지 않고 분까지만 보여준다. */
+export function dateTime(value: Date | string) {
+  return new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 export type DashboardData = {
   today: string; from: string; to: string; asOf: string;

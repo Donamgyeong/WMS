@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { getPersonalCalendar } from "./service";
 import type { getPersonalAttendance } from "./personal-service";
 import { workDate } from "@/modules/attendance/domain";
-import { duration } from "@/modules/dashboard/domain";
+import { duration, dateTime } from "@/modules/dashboard/domain";
 import { dayAfter, range as validateRange } from "./domain";
 import { monthRange, personalHref, personalQuery, personalReason, sourceLabel, type PersonalQuery } from "./personal-ui";
 import styles from "./personal.module.css";
@@ -15,7 +15,7 @@ const types = { WORKDAY: "근무일", HOLIDAY: "휴일", DAY_OFF: "휴무일" };
 const events: Record<string, string> = { CLOCK_IN: "출근", CLOCK_OUT: "퇴근", BREAK_START: "휴게 시작", BREAK_END: "휴게 종료" };
 const leaveStatuses: Record<string, string> = { APPROVED: "승인", PENDING: "대기", CANCELLED: "취소", REJECTED: "반려", UNDECIDED: "정책 미정" };
 const previousDate = (day: string) => new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
-const at = (value: Date | string) => new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
+const at = (value: Date | string) => dateTime(value);
 export function PersonalView({ mode, initial, focusDetail = false }: { mode: "calendar" | "attendance"; initial?: PersonalQuery; focusDetail?: boolean }) {
   const today = workDate(new Date());
   const start = initial ?? personalQuery({}, today);

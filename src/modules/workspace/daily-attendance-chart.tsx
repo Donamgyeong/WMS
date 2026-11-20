@@ -8,7 +8,7 @@ export function DailyAttendanceChart({ rows, onSelect }: { rows: ManagementRow[]
   const maximum = Math.max(480, ...rows.flatMap(row => row.dailyMinutes ?? []).map(value => value ?? 0));
   return <section className="ws-live-card" aria-label="일별 집계">
     <h2>일별 집계</h2>
-    <p>날짜별 근로시간 · 공통 눈금 0~{Math.round(maximum)}분 · 날짜를 누르면 상세 기록을 확인합니다.</p>
+    <p>날짜별 근로시간 · 공통 눈금 0~{Math.round(maximum / 60 * 10) / 10}시간 · 날짜를 누르면 상세 기록을 확인합니다.</p>
     <p>연장·야간·휴일은 서로 겹칠 수 있으며 실근로에 더하지 않습니다. 미종료 근무는 잠정 집계입니다.</p>
     <div className="ws-inline-actions">{metrics.slice(1).map((metric, i) => <label key={metric}><input type="checkbox" checked={active[i+1]} onChange={() => setActive(values => values.map((v, k) => k === i + 1 ? !v : v))} />{metric}</label>)}</div>
     {rows.length ? <ul className="ws-daily-chart" aria-label="일별 근로시간 막대그래프">

@@ -11,7 +11,7 @@ import { DailyAttendanceChart } from "./daily-attendance-chart";
 import type { Action, ConfigurationRequest } from "@/modules/admin-management/editor";
 import { ConfigurationDialog } from "@/modules/admin-management/dialog";
 import { useSearchParams } from "next/navigation";
-import { dashboardRange } from "@/modules/dashboard/domain";
+import { dashboardRange, dateTime } from "@/modules/dashboard/domain";
 import { parseManagementQuery } from "./management-domain";
 import { configurationActions, detailSections, displayValue, isTechnicalCell, matchesList, monthRange, nextDate, recordQuery, settlementListTitle, splitCellItems, settlementStatuses, type ListFilters } from "./management-ui";
 import { payrollReason } from "@/modules/payroll/reasons";
@@ -169,7 +169,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
       {detail?.sections.filter(s => detailSections.has(s.title)).map(section => <ManagementTable key={section.title} section={section} rows={section.rows} onSelect={selectRecord} />)}
     </section>}
     {data && <><details className="ws-live-note" aria-label="미구현 기능"><summary>지원 범위와 미구현 기능</summary><ul>{data.unavailable.map(item => <li key={item}>{item}</li>)}</ul></details>
-    <p className="ws-live-note ws-live-asof">실제 DB 조회 · {new Date(data.asOf).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} 기준</p></>}
+    <p className="ws-live-note ws-live-asof">실제 DB 조회 · {dateTime(data.asOf)} 기준</p></>}
   </div>;
 }
 function Cell({ value, column, summary }: { value: string; column: string; summary?: boolean }) {

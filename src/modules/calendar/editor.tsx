@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { dateTime } from "@/modules/dashboard/domain";
 import type { getCalendarConfiguration } from "./service";
 import { COMMON_CALENDAR_ID } from "./common";
 import { dayAfter, parseChange } from "./domain";
@@ -105,7 +106,7 @@ export function CalendarEditor({ onSaved, employeeId, initialDate }: { onSaved: 
         {conflicts.length > 0 && <p>기존 일정: {conflicts.map(s => `${data.employees.find(e => e.id === s.employeeId)?.name} ${s.workDate} ${s.dayType}`).join(", ")}</p>}
         <div className="ws-inline-actions"><button onClick={() => void save()} disabled={busy || loading}>변경 저장</button><button onClick={() => setPreview(undefined)}>취소</button></div>
       </section>}
-      <details><summary>최근 변경 이력 ({data.changes.length}건)</summary>{data.changes.length ? data.changes.map(c => <article key={c.id}><p>{new Date(c.createdAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} · {data.employees.find(e => e.id === c.actorId)?.name ?? c.actorId} · {kinds[c.kind as keyof typeof kinds] ?? c.kind} · {c.reason}</p><details><summary>변경 전후</summary><h4>변경 전</h4>{describeRows(c.before)}<h4>변경 후</h4>{describeRows(c.after)}</details></article>) : <p>변경 이력이 없습니다.</p>}</details>
+      <details><summary>최근 변경 이력 ({data.changes.length}건)</summary>{data.changes.length ? data.changes.map(c => <article key={c.id}><p>{dateTime(c.createdAt)} · {data.employees.find(e => e.id === c.actorId)?.name ?? c.actorId} · {kinds[c.kind as keyof typeof kinds] ?? c.kind} · {c.reason}</p><details><summary>변경 전후</summary><h4>변경 전</h4>{describeRows(c.before)}<h4>변경 후</h4>{describeRows(c.after)}</details></article>) : <p>변경 이력이 없습니다.</p>}</details>
     </fieldset>}
   </section>;
 }

@@ -8,8 +8,12 @@ describe("개인 대시보드 표시 범위", () => {
     expect(dashboardRange(new Date("2026-11-15T14:59:59Z")).from).toBe("2026-11-09");
     expect(dashboardRange(new Date("2026-11-15T15:00:00Z")).from).toBe("2026-11-16");
   });
-  it("모든 시간을 분 단위로 표시하고 분 미만은 생략한다", () => {
-    expect(duration(0)).toBe("0분");
-    expect(duration(500.9)).toBe("500분");
+  it("분 미만은 표시만 생략하고 0시간을 명시한다", () => {
+    expect(duration(0)).toBe("0시간 0분");
+    expect(duration(500.9)).toBe("8시간 20분");
   });
+});
+it("일시는 초 없이 분까지만 서울 시각으로 표시한다", async () => {
+  const { dateTime } = await import("./domain");
+  expect(dateTime("2026-11-20T07:05:36Z")).toBe("2026. 11. 20. 16:05");
 });

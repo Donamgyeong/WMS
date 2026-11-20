@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { dateTime } from "@/modules/dashboard/domain";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { correctionInbox } from "./correction-service";
 import { displayValue } from "@/modules/workspace/management-ui";
@@ -11,7 +12,7 @@ import { parseCorrection, replayCorrections, validateCorrectedEvents, type Corre
 import { FieldRows, StatusMessage } from "@/modules/workspace/feedback";
 import { correctionChanges, localInputTime, type CorrectionDraft, type OriginalRecord } from "./correction-editor-domain";
 type Inbox = Awaited<ReturnType<typeof correctionInbox>>;
-const at = (value: Date | string) => new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
+const at = (value: Date | string) => dateTime(value);
 function describe(event?: { eventType?: string; occurredAt?: Date | string }) {
   return event ? `${recordLabels[event.eventType ?? ""] ?? "기록"} ${event.occurredAt ? at(event.occurredAt) : ""}` : "이전 기록";
 }

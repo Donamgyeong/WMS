@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { dateTime } from "@/modules/dashboard/domain";
 
 export type ReportCell = string | number | null;
 type Column = { title: string; width: number; format?: string };
@@ -40,7 +41,7 @@ export async function createSettlementWorkbook(data: SettlementWorkbookData) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "WMS";
   workbook.created = data.generatedAt;
-  const generated = data.generatedAt.toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
+  const generated = dateTime(data.generatedAt);
 
   function addTable(name: string, columns: Column[], tableRows: ReportCell[][], notes: string) {
     const sheet = workbook.addWorksheet(name, {

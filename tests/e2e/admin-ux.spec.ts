@@ -78,16 +78,11 @@ test("화면 목적에 맞는 필터와 계산 대상을 사용하고 새로고�
   await page.getByLabel("정산월", { exact: true }).fill("2026-10");
   await page.getByRole("button", { name: "월 조회", exact: true }).click();
   await expect(page.getByLabel("적용된 조회 조건")).toContainText("2026-10");
-  await page.getByRole("button", { name: "월 임금 계산", exact: true }).click();
-  const calculation = page.getByRole("dialog");
-  await expect(calculation.getByLabel("계산 직원")).toHaveValue("employee");
-  await expect(calculation.getByLabel("정산월", { exact: true })).toHaveValue("2026-10");
-  await calculation.getByLabel("정산월", { exact: true }).fill("2026-09");
+  await page.getByRole("button", { name: "전체 직원 계산", exact: true }).click();
+  const calculation = page.getByRole("dialog", { name: "전체 직원 계산" });
+  await expect(calculation).toContainText("2026-10 · 전체 조직");
+  await expect(calculation.getByRole("list", { name: "계산 대상 직원" })).toBeVisible();
   await calculation.getByRole("button", { name: "닫기", exact: true }).click();
-  await page.getByRole("button", { name: "적용 조건 새로고침" }).click();
-  await expect(page.getByText("조회 중입니다.", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "월 임금 계산", exact: true }).click();
-  await expect(calculation.getByLabel("정산월", { exact: true })).toHaveValue("2026-09");
 });
 for (const width of [1440, 1024, 390, 320]) test(`관리자 공통 메뉴·정책 그룹·편집 모달 ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1000 }); await login(page); await page.goto("/admin/settings");

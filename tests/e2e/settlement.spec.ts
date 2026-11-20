@@ -88,7 +88,7 @@ test("월 전체 직원 계산은 조회 직원과 독립적으로 중도 퇴사
   await page.goto("/admin/settlements?month=2026-11&employeeId=employee");
   await page.getByRole("button",{name:"전체 직원 계산",exact:true}).click();
   const dialog = page.getByRole("dialog",{name:"전체 직원 계산"});
-  await dialog.getByRole("button",{name:"대상·진행 상황 조회"}).click();
+  await expect(dialog.getByRole("listitem").filter({ hasText: "employee" })).toBeVisible();
   await dialog.getByRole("button",{name:"2명 전체 계산"}).click();
   await expect(dialog.getByRole("listitem").filter({ hasText: "manager" })).toContainText("미확정");
   await expect(dialog.getByRole("listitem").filter({ hasText: "employee" })).toContainText("기존 결과와 동일");

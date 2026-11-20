@@ -43,13 +43,13 @@ export function ScheduleGrid({ data, filters, employeeId, edit }: { data: Manage
   const months = [...new Set(dates.map(d => d.slice(0, 7)))];
   const month = selected.slice(0, 7);
   const visibleDates = edit ? dates.filter(d => d.startsWith(month)) : week;
-  const offsetDays = (new Date(visibleDates[0]).getUTCDay() + 6) % 7;
+  const offsetDays = new Date(visibleDates[0]).getUTCDay();
   return <section className="ws-live-card"><h2>{edit ? "월간 공통 휴일" : "부서 주간 일정"}</h2>
     <p>직원·부서 조건은 휴가·반차에 적용합니다. 내용 검색은 아래 조회 목록에 적용합니다.</p>
     {edit ? <label>표시 월<select value={month} onChange={e => setSelected(dates.find(d => d.startsWith(e.target.value))!)}>{months.map(m => <option key={m}>{m}</option>)}</select></label> :
       <div className="ws-inline-actions"><button disabled={!offset} onClick={() => { setOffset(offset - 7); setSelected(dates[offset - 7]); }}>이전 7일</button>
       <button disabled={offset + 7 >= dates.length} onClick={() => { setOffset(offset + 7); setSelected(dates[offset + 7]); }}>다음 7일</button></div>}
-    {edit ? <div className="ws-month-grid">{["월","화","수","목","금","토","일"].map(d => <strong key={d}>{d}</strong>)}
+    {edit ? <div className="ws-month-grid">{["일","월","화","수","목","금","토"].map(d => <span className="ws-month-weekday" key={d}>{d}</span>)}
       {Array.from({length: offsetDays}, (_,i) => <span key={i} />)}
       {visibleDates.map(day => {
         const holiday = holidays.find(r => r.cells[0] === day);
@@ -58,7 +58,7 @@ export function ScheduleGrid({ data, filters, employeeId, edit }: { data: Manage
         const leaveLabel = count ? `승인 휴가·반차 ${count}명` : "";
         return <button key={day} type="button" data-kind={holiday ? "holiday" : weekend ? "weekend" : "weekday"} aria-pressed={day === selected}
           aria-label={`${day} ${dayLabel(day)} ${leaveLabel}`.trim()} onClick={() => setSelected(day)}>
-          {day.slice(-2)}{holiday && <small>휴일 · {holiday.cells[1]}</small>}{count > 0 && <small>{leaveLabel}</small>}
+          <strong>{day.slice(-2)}</strong>{holiday && <small>휴일 · {holiday.cells[1]}</small>}{count > 0 && <small>{leaveLabel}</small>}
         </button>;
       })}</div> :
       <div className="ws-schedule-scroll"><table><caption>직원별 휴가·반차</caption><thead><tr><th>직원</th>{week.map(day => <th key={day}><button className="ws-secondary" onClick={() => setSelected(day)}>{day.slice(5)}<br />{dayLabel(day)}</button></th>)}</tr></thead>

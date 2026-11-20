@@ -268,10 +268,13 @@
 .ws-event-line { border-inline-start: 3px solid #ccd6e6; padding-inline-start: 1.5rem; }
 .ws-event-line li { padding: .35rem 0; }
 
-.ws-month-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; margin-block:1rem; text-align:center; }
-.ws-month-grid button { padding:.4rem .1rem; color:#283d59; background:#f2f5fa; overflow-wrap:anywhere; }
-.ws-month-grid small { display:block; }
-.ws-month-grid button[aria-pressed=true] { outline:2px solid #465f92; outline-offset:-2px; }
+/* 월간 캘린더: 개인 근무 캘린더(personal.module.css)와 같은 칸·간격·선택 표시 */
+.ws-month-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:8px; margin-block:1rem; }
+.ws-month-weekday { text-align:center; color:var(--muted); font-size:13px; }
+.ws-month-grid button { display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-width:0; min-height:64px; padding:10px; border:1px solid var(--line); border-radius:8px; color:inherit; background:white; text-align:left; overflow-wrap:anywhere; }
+.ws-month-grid small { display:block; font-size:11px; color:var(--muted); }
+.ws-month-grid button[aria-pressed=true] { outline:2px solid var(--navy); outline-offset:-2px; background:#edf1f9; }
+@media (max-width: 767px) { .ws-month-grid { gap:4px; } .ws-month-grid button { min-height:44px; padding:6px 3px; gap:4px; align-items:center; } .ws-month-grid strong { font-size:12px; } .ws-month-weekday { font-size:11px; } .ws-month-grid small { display:none; } }
 .ws-schedule-scroll { max-width:100%; overflow:auto; }
 .ws-schedule-scroll table { width:100%; border-collapse:collapse; }
 .ws-schedule-scroll :is(th,td) { padding:.35rem; border-bottom:1px solid #dce3ed; }
@@ -298,9 +301,8 @@
 .ws-allocation-key span::before { content: ""; display: inline-block; width: .75rem; height: .75rem; margin-inline-end: .35rem; border-radius: 2px; background: #465f92; }
 .ws-allocation-key span + span::before { background: #39827a; }
 .ws-allocation-pay { border-top: 1px solid var(--line); padding-top: .65rem; }
-.ws-month-grid button[data-kind] { min-height: 3rem; background: white; }
-.ws-month-grid button[data-kind=weekend] { background: #edf1f6; }
-.ws-month-grid button[data-kind=holiday] { background: #f4ecdf; color: #67461c; }
+.ws-month-grid button[data-kind=holiday] strong { color: #b64949; }
+.ws-month-grid button[data-kind=holiday] small { color: #b64949; }
 
 /* Shared status messages and issue lists (see feedback.tsx) */
 .ws-message { --tone: var(--navy); --tone-bg: #edf1f9; display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px 12px; padding: 12px 16px; border: 1px solid var(--line); border-inline-start: 4px solid var(--tone); border-radius: 8px; background: var(--tone-bg); color: var(--ink); min-width: 0; }

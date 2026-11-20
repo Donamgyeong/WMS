@@ -85,8 +85,8 @@ export function PersonalView({ mode, initial, focusDetail = false }: { mode: "ca
           <li><i className={styles.workMark} />근태</li><li><i className={styles.dayOffMark} />휴무일</li>
         </ul>
         <label className={styles.mobilePicker}>날짜 선택<input type="date" min={query.from} max={dates.at(-1)} required value={selected} onChange={e => { if (e.target.value >= query.from && e.target.value < query.to) selectDate(e.target.value, e.currentTarget); }} /></label>
-        <div className={styles.calendar}>{["월", "화", "수", "목", "금", "토", "일"].map(d => <span className={styles.weekday} key={d}>{d}</span>)}
-          {Array.from({ length: (new Date(`${query.from}T00:00:00Z`).getUTCDay() + 6) % 7 }, (_, i) => <span className={styles.spacer} key={`empty-${i}`} />)}
+        <div className={styles.calendar}>{["일", "월", "화", "수", "목", "금", "토"].map(d => <span className={styles.weekday} key={d}>{d}</span>)}
+          {Array.from({ length: new Date(`${query.from}T00:00:00Z`).getUTCDay() }, (_, i) => <span className={styles.spacer} key={`empty-${i}`} />)}
           {dates.map(day => {
             const schedule = calendar.schedules.find(s => s.workDate === day), holidays = calendar.holidays.filter(h => h.holidayDate === day);
             const leaves = calendar.leaves.filter(l => new Date(l.startAt) < new Date(`${dayAfter(day)}T00:00:00+09:00`) && new Date(l.endAt) > new Date(`${day}T00:00:00+09:00`));

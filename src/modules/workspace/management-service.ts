@@ -80,7 +80,7 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
       add("계산 버전 이력", ["버전", "출근", "퇴근", "실근로", "휴게", "상태", "정책 ID"], sessions.map(c => row(c.id, [c.calculationVersion, at(c.clockInAt), at(c.clockOutAt), minutes(c.actualWorkMinutes), minutes(c.breakMinutes), c.status, c.workPolicyId])));
       add("근로 구간", ["직원·부서", "근무일", "시작", "종료", "실근로", "연장", "야간", "휴일", "미확정 사유"], segments);
       const policies = sessions.length ? await db.select().from(s.workPolicies).where(inArray(s.workPolicies.id, [...new Set(sessions.map(c => c.workPolicyId))])) : [];
-      add("적용 정책", ["정책", "버전", "유효 기간", "일 실근로", "휴게", "미정 정책"], policies.map(p => row(p.id, [p.name, p.version, effective(p), minutes(p.dailyWorkMinutes), minutes(p.breakMinutes), p.unresolvedPolicies])));
+      add("적용 정책", ["정책", "버전", "유효 기간", "일 실근로", "휴게", "미정 정책"], policies.filter(p => !p.archivedAt).map(p => row(p.id, [p.name, p.version, effective(p), minutes(p.dailyWorkMinutes), minutes(p.breakMinutes), p.unresolvedPolicies])));
     }
     unavailable.push("연장근무 승인", "주 52시간 자동 경보·알림");
   } else if (key.endsWith("calendar")) {
@@ -98,8 +98,7 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     unavailable.push("과거 소속 이력 관리·과거 부서 기준 조회", "직원·부서 영구 삭제");
   } else if (key === "admin-settings") {
     const [policies, places, networks, assignments] = await Promise.all([db.select().from(s.workPolicies).orderBy(asc(s.workPolicies.name), desc(s.workPolicies.version)), db.select().from(s.workplaces), db.select().from(s.workplaceIpRanges), db.select().from(s.employeePolicyAssignments).where(employeeScope(s.employeePolicyAssignments.employeeId)).orderBy(asc(s.employeePolicyAssignments.effectiveFrom))]);
-    const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
-    add("근무 정책", ["정책", "버전", "기간", "자율 출근", "의무 실근로", "휴게", "반차 실근로", "반차 휴게", "기본/연장/야간 연장 배율", "휴일 배율", "미정 정책", "등록 정책 설정"], policies.map(p => row(p.id, [p.name, p.version, effective(p), `${p.clockInFrom}~${p.clockInTo}`, minutes(p.dailyWorkMinutes), minutes(p.breakMinutes), minutes(p.halfDayWorkMinutes), minutes(p.halfDayBreakMinutes), `${p.regularMultiplier}/${p.overtimeMultiplier}/${p.nightOvertimeMultiplier}`, p.holidayMultiplier, p.unresolvedPolicies, p.settings], { editablePolicy: p.effectiveFrom > today })));
+    add("근무 정책", ["정책", "버전", "기간", "자율 출근", "의무 실근로", "휴게", "반차 실근로", "반차 휴게", "기본/연장/야간 연장 배율", "휴일 배율", "미정 정책", "등록 정책 설정"], policies.filter(p => !p.archivedAt).map(p => row(p.id, [p.name, p.version, effective(p), `${p.clockInFrom}~${p.clockInTo}`, minutes(p.dailyWorkMinutes), minutes(p.breakMinutes), minutes(p.halfDayWorkMinutes), minutes(p.halfDayBreakMinutes), `${p.regularMultiplier}/${p.overtimeMultiplier}/${p.nightOvertimeMultiplier}`, p.holidayMultiplier, p.unresolvedPolicies, p.settings])));
     add("근무지·접속 검증", ["근무지", "GPS 위도", "GPS 경도", "등록 반경(m)", "허용 CIDR"], places.map(p => row(p.id, [p.name, p.latitude, p.longitude, p.gpsRadiusMeters, networks.filter(n => n.workplaceId === p.id).map(n => n.ipNetwork).join(", ") || "등록 없음"])));
     add("정책 적용 이력", ["직원·부서", "정책", "버전", "유효 기간"], assignments.map(a => {
       const policy = policies.find(p => p.id === a.workPolicyId);

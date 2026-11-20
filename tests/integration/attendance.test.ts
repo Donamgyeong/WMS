@@ -61,6 +61,19 @@ describe("근태 기록 API와 DB", () => {
       { work_policy_id: id, calculation_version: 2 },
     ]);
   });
+  it("삭제된 정책으로 새 출근을 기록할 수 없다", async () => {
+    const { getDb } = await import("../../src/db");
+    const { changeConfiguration, getConfiguration } = await import("../../src/modules/admin-management/service");
+    const db = getDb();
+    const actor: Principal = {
+      userId: "admin", employeeId: "admin", name: "admin", email: "admin@example.com",
+      roles: ["ADMIN"], departmentIds: [], mustChangePassword: false,
+    };
+    const revision = (await getConfiguration(db, actor)).revision;
+    await changeConfiguration(db, actor, { action: "policy.delete", id: "standard", revision });
+    expect((await send(input())).status).toBe(422);
+    expect((await pool.query("select id from work_sessions")).rowCount).toBe(0);
+  });
   it("동일 요청 재전송·다른 내용 충돌·동시 출근", async () => {
     const body = input();
     const replies = await Promise.all([send(body), send(body), send(input())]);

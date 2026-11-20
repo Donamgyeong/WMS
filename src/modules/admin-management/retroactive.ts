@@ -7,7 +7,7 @@ import { dayAfter } from "@/modules/worktime/engine";
 import { ConfigurationError, text } from "./domain";
 import type { Configuration } from "./service";
 
-type PolicyDraft = { sourceId: string; values: Omit<typeof s.workPolicies.$inferInsert, "id"> };
+type PolicyDraft = { sourceId: string; archiveSource: boolean; values: Omit<typeof s.workPolicies.$inferInsert, "id"> };
 
 export async function applyRetroactive(tx: Tx, actorId: string, data: Configuration, ids: string[], policyId: string, from: string, to: string | null, body: Record<string, unknown>, draft?: PolicyDraft) {
   const reason = text(body.reason, "소급 사유");
@@ -55,7 +55,8 @@ export async function applyRetroactive(tx: Tx, actorId: string, data: Configurat
   if (body.preview === true) return { id:"", preview };
   if (body.review !== revision) throw new ConfigurationError(409,"소급 영향을 다시 확인하세요.");
   if (draft) {
-    await tx.update(s.workPolicies).set({ effectiveTo: from }).where(eq(s.workPolicies.id, draft.sourceId));
+    await tx.update(s.workPolicies).set(draft.archiveSource ? { archivedAt: new Date() } : { effectiveTo: from })
+      .where(eq(s.workPolicies.id, draft.sourceId));
     await tx.insert(s.workPolicies).values({ ...draft.values, id: policyId });
   }
   for (const a of overlaps) {

@@ -34,11 +34,38 @@ it("휴게·근무시간 부족은 날짜별 경고로 보존하고 실제 근�
     { code: "WORK_REQUIREMENT_UNMET", workDate: "2026-11-13", actualMinutes: 360, requiredMinutes: 480 },
   ]);
   const read = await readPayroll(db, admin, "employee", "2026-11");
-  expect((read.calculation.inputSnapshot as { result: { warnings: unknown[] } }).result.warnings).toEqual(saved.result?.warnings);
+  expect((read.calculation?.inputSnapshot as { result: { warnings: unknown[] } } | undefined)?.result.warnings).toEqual(saved.result?.warnings);
   const { readFinalization, finalizePeriod } = await import("../../src/modules/settlement/service");
   const preview = await readFinalization(db, admin, "2026-11");
   await finalizePeriod(db, admin, preview.period!.id, { revision: preview.revision, calculationIds: preview.targets.map(t => t.calculationId) });
   expect((await pool.query("SELECT status FROM payroll.payroll_calculations WHERE id=$1", [saved.calculation.id])).rows[0].status).toBe("FINALIZED");
+});
+it("확정 정산을 그대로 유지하며 적용된 정책을 수정하고 삭제한다", async () => {
+  await runPayroll(db, admin, "employee", "2026-11");
+  const { readFinalization, finalizePeriod } = await import("../../src/modules/settlement/service");
+  const preview = await readFinalization(db, admin, "2026-11");
+  const periodId = preview.period!.id;
+  await finalizePeriod(db, admin, periodId, { revision: preview.revision, calculationIds: preview.targets.map(t => t.calculationId) });
+  const finalized = async () => ({
+    payroll: await readPayroll(db, admin, "employee", "2026-11"),
+    snapshot: (await pool.query("select * from payroll.payroll_finalizations where payroll_period_id=$1 order by id", [periodId])).rows,
+  });
+  const before = await finalized();
+  expect(before.payroll.calculation?.status).toBe("FINALIZED");
+  expect(before.snapshot).not.toHaveLength(0);
+  const change = async (body: Record<string, unknown>) =>
+    changeConfiguration(db, admin, { revision: (await getConfiguration(db, admin)).revision, ...body });
+  const body = { action: "policy.update", id: "standard", reason: "기본 근무시간 정정", dailyWorkMinutes: 420 };
+  const review = await change({ ...body, preview: true });
+  if (!("preview" in review)) throw new Error("정책 수정 영향 검토 결과가 없습니다.");
+  const updated = await change({ ...body, review: review.preview.revision });
+  const data = await getConfiguration(db, admin);
+  expect(data.policies.find(p => p.id === "standard")).toMatchObject({ archivedAt: expect.any(Date), dailyWorkMinutes: 480 });
+  expect(data.policies.find(p => p.id === updated.id)).toMatchObject({ version: 2, archivedAt: null, dailyWorkMinutes: 420 });
+  expect((await pool.query("select work_policy_id from work_sessions where id='wage-source'")).rows).toEqual([{ work_policy_id: "standard" }]);
+  expect(await finalized()).toEqual(before);
+  await change({ action: "policy.delete", id: updated.id });
+  expect(await finalized()).toEqual(before);
 });
 it("기존 계약의 빈 고정 연장수당은 원문을 보존하면서 0원으로 계산한다", async () => {
   await pool.query("UPDATE payroll.compensation_contracts SET fixed_overtime_allowance=NULL WHERE id='contract'");

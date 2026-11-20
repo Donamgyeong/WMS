@@ -1,9 +1,9 @@
 import type { PolicySettings } from "@/modules/policy/settings";
 import { sql } from "drizzle-orm";
 import { pgTable, text, integer, time, numeric, jsonb, check, unique } from "drizzle-orm/pg-core";
-import { id, employeeId, effective } from "./common";
+import { id, employeeId, effective, instant } from "./common";
 export const workPolicies = pgTable("work_policies", {
- id: id(), name: text("name").notNull(), version: integer("version").notNull(),
+ id: id(), name: text("name").notNull(), version: integer("version").notNull(), archivedAt: instant("archived_at"),
  clockInFrom: time("clock_in_from").notNull().default("08:00"), clockInTo: time("clock_in_to").notNull().default("10:00"),
  dailyWorkMinutes: integer("daily_work_minutes").notNull().default(480), breakMinutes: integer("break_minutes").notNull().default(60), halfDayWorkMinutes: integer("half_day_work_minutes").notNull().default(240), halfDayBreakMinutes: integer("half_day_break_minutes"),
  regularMultiplier: numeric("regular_multiplier").notNull().default("1.0"), overtimeMultiplier: numeric("overtime_multiplier").notNull().default("1.5"), nightOvertimeMultiplier: numeric("night_overtime_multiplier").notNull().default("2.0"), holidayMultiplier: numeric("holiday_multiplier"),

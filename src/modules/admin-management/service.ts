@@ -1,3 +1,4 @@
+import { dayAfter } from "@/modules/worktime/engine";
 import { parseBasePolicy, parseSettings, unresolvedSettings, PolicySettingsError } from "@/modules/policy/settings";
 import { createHash, randomUUID } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
@@ -140,8 +141,32 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
       await tx.delete(s.workplaceIpRanges).where(eq(s.workplaceIpRanges.workplaceId, id));
       // PostgreSQL cidr validates host bits and canonicalizes IPv6.
       for (const ipNetwork of networks(b.networks)) await tx.insert(s.workplaceIpRanges).values({ id: randomUUID(), workplaceId: id, ipNetwork });
+    } else if (action === "policy.delete") {
+      if (actor === "DATABASE_OPERATOR") return fail("관리자 화면에서 정책을 삭제하세요.");
+      const policy = data.policies.find(p => p.id === id && !p.archivedAt);
+      if (!policy) throw new ConfigurationError(404, "정책을 찾을 수 없습니다.");
+      const now = new Date();
+      const tomorrow = dayAfter(now.toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }));
+      const affected = data.assignments.filter(a => a.workPolicyId === id && (!a.effectiveTo || a.effectiveTo > tomorrow));
+      if (affected.length) {
+        const employeeIds = [...new Set(affected.map(a => a.employeeId))];
+        await tx.select({ id: s.employees.id }).from(s.employees)
+          .where(inArray(s.employees.id, employeeIds)).orderBy(s.employees.id).for("update");
+      }
+      for (const assignment of affected) {
+        if (assignment.effectiveFrom >= tomorrow) {
+          await tx.delete(s.employeePolicyAssignments).where(eq(s.employeePolicyAssignments.id, assignment.id));
+        } else {
+          await tx.update(s.employeePolicyAssignments).set({ effectiveTo: tomorrow }).where(eq(s.employeePolicyAssignments.id, assignment.id));
+        }
+      }
+      await tx.update(s.workPolicies).set({ archivedAt: now }).where(eq(s.workPolicies.id, id));
+      await tx.insert(s.auditLogs).values({
+        id: randomUUID(), actorId: actor.employeeId, action: "policy.delete",
+        targetType: "WORK_POLICY", targetId: id, metadata: { affected, assignmentEnd: tomorrow },
+      });
     } else if (action === "policy.update") {
-      const policy = data.policies.find(p => p.id === id);
+      const policy = data.policies.find(p => p.id === id && !p.archivedAt);
       if (!policy) throw new ConfigurationError(404, "정책을 찾을 수 없습니다.");
       const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
       let values;
@@ -162,9 +187,17 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
         if (error instanceof PolicySettingsError) fail(error.message);
         throw error;
       }
-      if (policy.effectiveFrom <= today) fail("적용이 시작된 정책은 새 버전을 만들어 변경하세요.");
-      const [session] = await tx.select({ id: s.workSessions.id }).from(s.workSessions).where(eq(s.workSessions.workPolicyId, id)).limit(1);
-      if (session) fail("근태 계산에 사용된 정책은 새 버전을 만들어 변경하세요.");
+      if (policy.effectiveFrom <= today) {
+        if (actor === "DATABASE_OPERATOR") return fail("관리자 화면에서 정책 수정 영향을 확인하세요.");
+        const version = Math.max(...data.policies.filter(p => p.name === policy.name).map(p => p.version)) + 1;
+        const { applyRetroactive } = await import("./retroactive");
+        return applyRetroactive(tx, actor.employeeId, data, [], randomUUID(), policy.effectiveFrom, policy.effectiveTo, b, {
+          sourceId: id,
+          archiveSource: true,
+          values: { ...values, name: policy.name, version, effectiveFrom: policy.effectiveFrom, effectiveTo: policy.effectiveTo },
+        });
+      }
+      if (b.preview === true || b.review !== undefined) fail("현재 정책의 수정 정보를 다시 확인하세요.");
       await tx.update(s.workPolicies).set(values).where(eq(s.workPolicies.id, id));
     } else if (action === "policy.create") {
       const bounds = period(b.effectiveFrom, b.effectiveTo);
@@ -173,18 +206,19 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
       try { settings = parseSettings(b.settings); basePolicy = parseBasePolicy(b); } catch (error) { if (error instanceof PolicySettingsError) fail(error.message); throw error; }
       const name = text(b.name, "정책명");
       const version = Math.max(0, ...data.policies.filter(p => p.name === name).map(p => p.version)) + 1;
-      const previous = data.policies.filter(p => p.name === name && (!bounds.effectiveTo || p.effectiveFrom < bounds.effectiveTo) && (!p.effectiveTo || p.effectiveTo > bounds.effectiveFrom));
+      const previous = data.policies.filter(p => !p.archivedAt && p.name === name && (!bounds.effectiveTo || p.effectiveFrom < bounds.effectiveTo) && (!p.effectiveTo || p.effectiveTo > bounds.effectiveFrom));
       const values = { name, version, ...bounds, ...basePolicy, settings, halfDayBreakMinutes: settings.halfDayBreakMinutes, holidayMultiplier: settings.holidayMultiplier, unresolvedPolicies: unresolvedSettings(settings) };
       if (bounds.effectiveFrom <= today) {
         text(b.reason, "소급 사유");
         if (previous.length) {
           if (actor === "DATABASE_OPERATOR") return fail("관리자 화면에서 소급 영향을 확인하세요.");
-          const source = previous.find(p => p.effectiveFrom < bounds.effectiveFrom);
-          if (!source) return fail("소급 시작일은 기존 버전의 시작일보다 이후여야 합니다.");
+          const source = previous.find(p => p.effectiveFrom <= bounds.effectiveFrom);
+          if (!source) return fail("소급 시작일은 기존 버전의 적용 기간 안에 있어야 합니다.");
           if (bounds.effectiveTo && bounds.effectiveTo !== source.effectiveTo) fail("소급 적용 종료일은 기존 버전의 종료일과 같아야 합니다.");
           const { applyRetroactive } = await import("./retroactive");
           return applyRetroactive(tx, actor.employeeId, data, [], id, bounds.effectiveFrom, source.effectiveTo, b, {
             sourceId: source.id,
+            archiveSource: source.effectiveFrom === bounds.effectiveFrom,
             values: { ...values, effectiveTo: source.effectiveTo },
           });
         }
@@ -205,7 +239,7 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
       }
     } else if (action === "policy.assign") {
       const workPolicyId = text(b.workPolicyId, "정책");
-      const bounds = period(b.effectiveFrom, b.effectiveTo), policy = data.policies.find(p => p.id === workPolicyId);
+      const bounds = period(b.effectiveFrom, b.effectiveTo), policy = data.policies.find(p => p.id === workPolicyId && !p.archivedAt);
       const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
 
       const people = selectedPeople(bounds.effectiveFrom <= today);

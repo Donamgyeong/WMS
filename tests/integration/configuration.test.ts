@@ -99,10 +99,27 @@ describe("조직·계정·정책·근무지 변경", () => {
     });
     expect(after.policies.find(p => p.id === "standard")).toEqual(before.policies.find(p => p.id === "standard"));
     expect(after.assignments).toEqual(before.assignments);
-    await expect(change({ action: "policy.update", id: "standard" })).rejects.toThrow("새 버전");
+    await expect(change({ action: "policy.update", id: "standard", reason: "기존 정책 수정" })).rejects.toMatchObject({ status: 409 });
     await expect(change({ action: "policy.update", id, dailyWorkMinutes: -1 })).rejects.toThrow();
     await expect(change({ action: "policy.update", id, revision: before.revision })).rejects.toThrow("다른 변경");
     expect((await getConfiguration(db, admin)).revision).toBe(after.revision);
+  });
+  it("정책 삭제 시 과거 배정을 보존하고 예약 배정을 취소한다", async () => {
+    const start = future(10);
+    await pool.query("insert into work_policies(id,name,version,effective_from) values('scheduled','별도 예약 정책',1,$1)", [start]);
+    await pool.query("update employee_policy_assignments set effective_to=$1 where employee_id='employee'", [start]);
+    await pool.query("insert into employee_policy_assignments(id,employee_id,work_policy_id,effective_from) values('scheduled-assignment','employee','scheduled',$1)", [start]);
+    await expect(changeConfiguration(db, employee, { action: "policy.delete", id: "scheduled" })).rejects.toMatchObject({ status: 403 });
+    await change({ action: "policy.delete", id: "scheduled" });
+    await change({ action: "policy.delete", id: "standard" });
+    const after = await getConfiguration(db, admin);
+    expect(after.policies).toHaveLength(2);
+    expect(after.policies.every(p => p.archivedAt)).toBe(true);
+    expect(after.assignments).not.toContainEqual(expect.objectContaining({ id: "scheduled-assignment" }));
+    expect(after.assignments).toContainEqual(expect.objectContaining({ employeeId: "employee", workPolicyId: "standard", effectiveFrom: "2020-01-01", effectiveTo: expect.any(String) }));
+    await expect(change({ action: "policy.assign", employeeId: "employee", workPolicyId: "scheduled", effectiveFrom: start })).rejects.toMatchObject({ status: 400 });
+    const { id } = await change({ action: "policy.create", name: "별도 예약 정책", effectiveFrom: start });
+    expect((await getConfiguration(db, admin)).policies.find(p => p.id === id)?.version).toBe(2);
   });
   it("직원에서 지정한 담당 부서를 부서 정보에 반영하고 제거한다", async () => {
     await change({ action: "employee.save", id: "employee", name: "employee", roles: ["EMPLOYEE", "MANAGER"], departmentIds: ["d1", "d2"] });

@@ -2,7 +2,7 @@ import "server-only";
 import { replayCorrections } from "./correction-domain";
 import { correctionRequests } from "@/db/schema";
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { attendanceEvents, employees, workSessions, workPolicies, employeePolicyAssignments, workplaces, workplaceIpRanges } from "@/db/schema";
 import { AttendanceError, nextState, workDate, type Input } from "./domain";
@@ -66,7 +66,7 @@ export async function recordAttendance(employeeId: string, input: Input, headers
     let sessionId = current.sessionId;
     if (input.eventType === "CLOCK_IN") {
       const day = workDate(now);
-      const [policy] = await tx.select({ policy: workPolicies }).from(employeePolicyAssignments).innerJoin(workPolicies, eq(employeePolicyAssignments.workPolicyId, workPolicies.id)).where(and(eq(employeePolicyAssignments.employeeId, employeeId), sql`${employeePolicyAssignments.effectiveFrom} <= ${day}::date and (${employeePolicyAssignments.effectiveTo} is null or ${employeePolicyAssignments.effectiveTo} > ${day}::date)`, sql`${workPolicies.effectiveFrom} <= ${day}::date and (${workPolicies.effectiveTo} is null or ${workPolicies.effectiveTo} > ${day}::date)`));
+      const [policy] = await tx.select({ policy: workPolicies }).from(employeePolicyAssignments).innerJoin(workPolicies, eq(employeePolicyAssignments.workPolicyId, workPolicies.id)).where(and(eq(employeePolicyAssignments.employeeId, employeeId), isNull(workPolicies.archivedAt), sql`${employeePolicyAssignments.effectiveFrom} <= ${day}::date and (${employeePolicyAssignments.effectiveTo} is null or ${employeePolicyAssignments.effectiveTo} > ${day}::date)`, sql`${workPolicies.effectiveFrom} <= ${day}::date and (${workPolicies.effectiveTo} is null or ${workPolicies.effectiveTo} > ${day}::date)`));
       if (!policy) throw new AttendanceError(422, "적용된 근무정책이 없습니다. 관리자에게 문의하세요.");
       sessionId = randomUUID();
       await tx.insert(workSessions).values({ id: sessionId, employeeId, workDate: day, clockInAt: now, calculationVersion: 1, workPolicyId: policy.policy.id, inputSnapshot: { eventIds: [eventId], policyId: policy.policy.id, policyVersion: policy.policy.version, engineVersion: "attendance-v1", unresolved: ["WORK_CLASSIFICATION"] }, status: "OPEN", requiredWorkMinutes: String(policy.policy.dailyWorkMinutes) });

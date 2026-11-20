@@ -81,6 +81,28 @@ for (const width of [1440, 1024, 390, 320]) {
     await page.getByRole("button", { name: "닫기", exact: true }).click();
     await expect(policies).toBeVisible();
   });
+  test(`적용된 정책을 수정하고 삭제한다 (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await login(page);
+    await page.goto("/admin/settings");
+    const policies = page.getByRole("region", { name: "근무 정책", exact: true });
+    await policies.getByRole("button", { name: "기본 v1 정책 수정" }).click();
+    const editor = page.getByRole("region", { name: "관리 데이터 편집" });
+    await editor.getByLabel("일 기본 실근로 (분)", { exact: true }).fill("420");
+    await editor.getByLabel("수정 사유").fill("기본 근무시간 정정");
+    await editor.getByRole("button", { name: "소급 영향 확인" }).click();
+    await editor.getByRole("button", { name: "정책 수정 적용" }).click();
+    await expect(editor.getByRole("status")).toHaveText("정책을 수정했습니다.");
+    await page.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(policies.getByRole("button", { name: "기본 v1 정책 수정" })).toHaveCount(0);
+    await policies.getByRole("button", { name: "기본 v2 정책 삭제" }).click();
+    await expect(editor).toContainText("확정 정산은 보존됩니다");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await editor.getByRole("button", { name: "정책 삭제", exact: true }).click();
+    await expect(editor.getByRole("status")).toHaveText("정책을 삭제했습니다.");
+    await page.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(policies.getByRole("button", { name: "기본 v2 정책 삭제" })).toHaveCount(0);
+  });
   test(`예약 정책을 같은 버전에 수정한다 (${width}px)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const start = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
@@ -96,12 +118,12 @@ for (const width of [1440, 1024, 390, 320]) {
     const policies = page.getByRole("region", { name: "근무 정책", exact: true });
     const editor = page.getByRole("region", { name: "관리 데이터 편집" });
     const minutes = editor.getByLabel("일 기본 실근로 (분)", { exact: true });
-    await expect(policies.getByRole("button", { name: /예약 정책 수정$/ })).toHaveCount(1);
-    await policies.getByRole("button", { name: "기본 v2 예약 정책 수정" }).click();
+    await expect(policies.getByRole("button", { name: /정책 수정$/ })).toHaveCount(2);
+    await policies.getByRole("button", { name: "기본 v2 정책 수정" }).click();
     await expect(minutes).toHaveValue("420");
     await minutes.fill("450");
     await editor.getByRole("button", { name: "변경 저장" }).click();
-    await expect(editor.getByRole("status").filter({ hasText: "예약 정책을 저장했습니다." })).toBeVisible();
+    await expect(editor.getByRole("status").filter({ hasText: "정책을 수정했습니다." })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("button", { name: "닫기", exact: true }).click();
     await expect(policies).toContainText("7시간 30분");

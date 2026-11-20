@@ -36,7 +36,7 @@ docker compose exec app npm ci
 운영은 `compose.prod.yaml`(db·app·cloudflared)을 사용한다. 호스트 포트는 열지 않고 외부 공개는 Cloudflare Tunnel만 사용한다.
 
 사전 준비(최초 1회):
-1. NAS에 SSH 활성화, Docker(Compose v2) 설치. 배포 계정이 `docker`를 실행할 수 있어야 한다(Synology는 계정을 `docker` 그룹에 추가하거나 `DEPLOY_DOCKER`로 경로 지정).
+1. NAS에 SSH 활성화, Docker(Compose v2) 설치. docker는 관리자 권한이 필요하므로 배포 계정이 `sudo`를 쓸 수 있어야 한다(스크립트가 sudo 비밀번호를 한 번 묻는다). 이미 권한이 있으면 `DEPLOY_SUDO=0`, docker 경로가 다르면 `DEPLOY_DOCKER`로 지정한다.
 2. Cloudflare Zero Trust에서 터널을 만들고 토큰을 받는다. Public Hostname의 서비스는 `http://app:3000`.
 3. NAS의 `$DEPLOY_DIR/.env.production`(기본 `/volume1/docker/wms/.env.production`)을 [`.env.production.example`](.env.production.example)을 참고해 작성한다. `BETTER_AUTH_URL`은 공개 https 주소.
 
@@ -44,7 +44,7 @@ docker compose exec app npm ci
 DEPLOY_HOST=nas.local DEPLOY_USER=admin ./scripts/deploy.sh
 ```
 
-SSH 비밀번호는 프롬프트에 한 번 입력한다(연결 재사용, 저장 안 함). 선택 변수: `DEPLOY_PORT`, `DEPLOY_DIR`, `DEPLOY_DOCKER`. 현재 커밋(HEAD)만 전송하며 이미지 빌드 → DB 기동 → 마이그레이션 → 앱·터널 기동 → `/api/health` 확인 순으로 수행한다. 최초 관리자 계정은 NAS에서 `cd $DEPLOY_DIR/src && docker compose -f compose.prod.yaml --env-file ../.env.production exec app npm run accounts -- create ...`로 생성한다. 스크립트 테스트: `node --test scripts/deploy.test.mjs`.
+SSH 비밀번호는 프롬프트에 한 번 입력한다(연결 재사용, 저장 안 함). 이어서 sudo 비밀번호를 묻고, 단계마다 `sudo -S`의 stdin으로만 전달한다. 선택 변수: `DEPLOY_PORT`, `DEPLOY_DIR`, `DEPLOY_DOCKER`, `DEPLOY_SUDO`. 현재 커밋(HEAD)만 전송하며 이미지 빌드 → DB 기동 → 마이그레이션 → 앱·터널 기동 → `/api/health` 확인 순으로 수행한다. 최초 관리자 계정은 NAS에서 `cd $DEPLOY_DIR/src && sudo docker compose -f compose.prod.yaml --env-file ../.env.production exec app npm run accounts -- create ...`로 생성한다. 스크립트 테스트: `node --test scripts/deploy.test.mjs`.
 
 ## 호스트에서 Next.js 실행
 

@@ -26,20 +26,55 @@ test('uses password auth, ships HEAD and migrates before starting app', () => {
     const ssh = join(root, 'bin/ssh');
     writeFileSync(ssh, '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\ncat >/dev/null\n');
     chmodSync(ssh, 0o755);
-    const result = spawnSync('bash', [script], {
-      cwd: tmpdir(), encoding: 'utf8',
+    const run = (extraEnv) => spawnSync('bash', [script], {
+      cwd: tmpdir(), encoding: 'utf8', input: 'secret-pw\n',
       env: {
         ...process.env, DEPLOY_HOST: 'nas.test', DEPLOY_USER: 'tester', DEPLOY_PORT: '2222',
-        PATH: `${join(root, 'bin')}:${process.env.PATH}`, CALL_LOG: join(root, 'calls'),
+        PATH: `${join(root, 'bin')}:${process.env.PATH}`, CALL_LOG: join(root, 'calls'), ...extraEnv,
       },
     });
+    const result = run({});
     assert.equal(result.status, 0, result.stderr);
     const calls = readFileSync(join(root, 'calls'), 'utf8');
+    // docker runs as root via sudo -S; the password never appears in ssh arguments.
+    assert.match(calls, /sudo -S -p '' sh -c/);
+    assert.doesNotMatch(calls, /secret-pw/);
+    writeFileSync(join(root, 'calls'), '');
+    assert.equal(run({ DEPLOY_SUDO: '0' }).status, 0);
+    assert.doesNotMatch(readFileSync(join(root, 'calls'), 'utf8'), /sudo/);
+    writeFileSync(join(root, 'calls'), calls);
     assert.match(calls, /PubkeyAuthentication=no/);
     assert.match(calls, /-p 2222/);
     assert.match(calls, /tar -x -C src\.new/);
     assert.ok(calls.indexOf('db:migrate') < calls.indexOf('up -d app cloudflared'));
     assert.match(calls, /-O exit/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('remote sudo scripts are quoted correctly and run end to end', () => {
+  const root = mkdtempSync(join(tmpdir(), 'wms-deploy-exec-'));
+  try {
+    mkdirSync(join(root, 'bin'));
+    mkdirSync(join(root, 'nas/src'), { recursive: true });
+    writeFileSync(join(root, 'nas/.env.production'), '');
+    const stub = (name, body) => { writeFileSync(join(root, 'bin', name), `#!/bin/sh\n${body}\n`); chmodSync(join(root, 'bin', name), 0o755); };
+    // ssh: run the remote command locally. sudo: check the password from stdin, then run the command.
+    stub('ssh', 'case "$*" in *"-O exit"*) exit 0;; esac\nfor a; do last=$a; done\nexec sh -c "$last"');
+    stub('sudo', 'read pw; [ "$pw" = secret-pw ] || exit 9\nshift 3\nexec "$@"');
+    stub('docker', 'echo "$*" >> "$CALL_LOG"');
+    const result = spawnSync('bash', [script], {
+      cwd: tmpdir(), encoding: 'utf8', input: 'secret-pw\n',
+      env: {
+        ...process.env, DEPLOY_HOST: 'h', DEPLOY_USER: 'u', DEPLOY_DIR: join(root, 'nas'),
+        PATH: `${join(root, 'bin')}:${process.env.PATH}`, CALL_LOG: join(root, 'calls'),
+      },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const calls = readFileSync(join(root, 'calls'), 'utf8');
+    assert.match(calls, /compose -f compose\.prod\.yaml --env-file \.\.\/\.env\.production run --rm -T --no-deps app npm run db:migrate/);
+    assert.match(calls, /exec -T app node -e fetch\("http:\/\/localhost:3000\/api\/health"\)/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

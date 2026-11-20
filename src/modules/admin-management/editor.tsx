@@ -6,6 +6,7 @@ import { LocationPicker } from "./location-picker";
 import { roleLabel } from "@/modules/identity/role-labels";
 import type { Configuration } from "./service";
 import { FieldRows, StatusMessage, errorText } from "@/modules/workspace/feedback";
+import { toInclusiveEnd } from "@/shared/time/inclusive-end";
 type Fields = Record<string, string>;
 /** 미정 선택지는 제공하지 않으므로 값이 없거나 미정인 기존 정책은 첫 구체 선택지로 표시한다. */
 export function policyChoice(key: keyof typeof choices, value?: string) {
@@ -66,7 +67,7 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
     e.preventDefault(); if (!data || busy || completed) return;
     setBusy(true); setError(""); setMessage("");
     const body: Record<string, unknown> = { ...fields, id: fields.id || undefined, action, revision: data.revision };
-    if (overlappingPolicy) body.effectiveTo = overlappingPolicy.effectiveTo;
+    if (overlappingPolicy) body.effectiveTo = toInclusiveEnd(overlappingPolicy.effectiveTo);
     if (retro) Object.assign(body, reviewed ? { review:review?.revision } : { preview:true });
     if (assigning) {
       body.employeeIds = selected;
@@ -132,8 +133,8 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
       {updatingPolicy && retro && <>{input("reason", "수정 사유", "text", true)}<p>새 버전에 수정한 설정을 저장하고 해당 기간의 근태를 재계산합니다. 확정 정산은 보존됩니다.</p></>}
       {deletingPolicy && <p><strong>{fields.name} v{fields.version}</strong> 정책을 삭제합니다. 이 정책이 적용 중인 직원은 새 출근 기록을 남기려면 다른 정책을 배정받아야 합니다. 과거 근태와 확정 정산은 보존됩니다.</p>}
       {action === "policy.create" && <><p>승인・정정 재생・공휴일 수집・알림・세금 연동은 설정 등록과 별도 기능입니다. 승인 필요 시 승인 기능이 연결될 때까지 금액 확정을 보류합니다. 같은 이름의 이전 정책과 직원 배정은 새 적용일에 전환합니다.</p><p>전환 대상: {data.assignments.filter(a => policies.some(p => p.id === a.workPolicyId && p.name === fields.name?.trim() && (!overlappingPolicy || p.id === overlappingPolicy.id)) && (!a.effectiveTo || a.effectiveTo > (fields.effectiveFrom ?? "")) && (!overlappingPolicy?.effectiveTo || a.effectiveFrom < overlappingPolicy.effectiveTo)).map(a => people.find(p => p.id === a.employeeId)?.name ?? a.employeeId).join(", ") || "없음"} · 적용일 {fields.effectiveFrom || "미선택"}</p></>}</>}
-      {action === "policy.assign" && <>{options("workPolicyId", "배정 정책", policies.map(p => ({ id: p.id, name: `${p.name} v${p.version} (${p.effectiveFrom}~${p.effectiveTo ?? "종료 없음"})` })), true)}{!retro && <p>새 적용 시작일에 걸친 기존 배정은 해당 날짜에 종료됩니다. 새 배정 종료 후 이전 정책이 자동 복원되지 않습니다. 열린 근무와 과거 계산은 변경하지 않습니다.</p>}</>}
-      {(action === "policy.create" || action === "policy.assign") && <>{input("effectiveFrom", "적용 시작일", "date", true)}{overlappingPolicy ? <label>기존 정책 종료일 (제외)<input name="effectiveTo" value={overlappingPolicy.effectiveTo ?? "종료 없음"} readOnly /></label> : input("effectiveTo", "적용 종료일 (제외)", "date", Boolean(retro))}{(historic) && input("reason","소급 사유","text",true)}{retro && <p>지정 기간에 해당하는 배정만 전환합니다. 종료 근무는 재계산하며 확정 정산은 차액 검토 대상으로 표시합니다.</p>}</>}
+      {action === "policy.assign" && <>{options("workPolicyId", "배정 정책", policies.map(p => ({ id: p.id, name: `${p.name} v${p.version} (${p.effectiveFrom}~${toInclusiveEnd(p.effectiveTo) ?? "종료 없음"})` })), true)}{!retro && <p>새 적용 시작일에 걸친 기존 배정은 해당 날짜에 종료됩니다. 새 배정 종료 후 이전 정책이 자동 복원되지 않습니다. 열린 근무와 과거 계산은 변경하지 않습니다.</p>}</>}
+      {(action === "policy.create" || action === "policy.assign") && <>{input("effectiveFrom", "적용 시작일", "date", true)}{overlappingPolicy ? <label>기존 정책 종료일<input name="effectiveTo" value={toInclusiveEnd(overlappingPolicy.effectiveTo) ?? "종료 없음"} readOnly /></label> : input("effectiveTo", "적용 종료일", "date", Boolean(retro))}{(historic) && input("reason","소급 사유","text",true)}{retro && <p>지정 기간에 해당하는 배정만 전환합니다. 종료 근무는 재계산하며 확정 정산은 차액 검토 대상으로 표시합니다.</p>}</>}
       {action === "department.assign" && <p><strong>배치할 부서 · {departmentNames.get(request.departmentId ?? "")}</strong><br />선택한 직원의 소속이 변경되며 해당 직원은 다시 로그인해야 합니다.</p>}
       {assigning && <fieldset className="ws-config-choices ws-employee-picker">
         <legend>{action === "policy.assign" ? "정책을 배정할 직원" : "부서에 배치할 직원"} · {selected.length}명 선택</legend>

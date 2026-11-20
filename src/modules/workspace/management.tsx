@@ -13,16 +13,17 @@ import { ConfigurationDialog } from "@/modules/admin-management/dialog";
 import { useSearchParams } from "next/navigation";
 import { dashboardRange, dateTime } from "@/modules/dashboard/domain";
 import { parseManagementQuery } from "./management-domain";
-import { configurationActions, detailSections, displayValue, isTechnicalCell, matchesList, monthRange, nextDate, recordQuery, shiftMonth, settlementListTitle, splitCellItems, settlementStatuses, type ListFilters } from "./management-ui";
+import { configurationActions, detailSections, displayValue, isTechnicalCell, matchesList, monthRange, recordQuery, shiftMonth, settlementListTitle, splitCellItems, settlementStatuses, type ListFilters } from "./management-ui";
 import { payrollReason } from "@/modules/payroll/reasons";
 import { StatusMessage, errorText } from "./feedback";
 import { DirectCorrectionEditor } from "@/modules/attendance/direct-correction-editor";
 import { ActionDialog } from "./action-dialog";
 import type { WorkspaceRoute } from "./routes";
+import { toInclusiveEnd } from "@/shared/time/inclusive-end";
 import type { ManagementData, ManagementQuery, ManagementRow, ManagementSection } from "./management-types";
 
 async function loadManagement(area: string, key: string, query: ManagementQuery, signal: AbortSignal): Promise<ManagementData> {
-  const params = new URLSearchParams({ from: query.from, to: query.to });
+  const params = new URLSearchParams({ from: query.from, to: toInclusiveEnd(query.to) });
   for (const k of ["employeeId", "workDate", "calculationId"] as const) if (query[k]) params.set(k, query[k]!);
   const response = await fetch(`/api/${area}/management/${key}?${params}`, { cache: "no-store", signal });
   const value = await response.json();
@@ -50,10 +51,10 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
   const [selection, setSelection] = useState<ManagementQuery | null>(() => {
     const workDate = params.get("workDate"), employeeId = params.get("employeeId");
     if (!workDate || !employeeId) return null;
-    try { return parseManagementQuery(new URLSearchParams({ from: workDate, to: nextDate(workDate), workDate, employeeId })); } catch { return null; }
+    try { return parseManagementQuery(new URLSearchParams({ from: workDate, to: workDate, workDate, employeeId })); } catch { return null; }
   });
   const [lookupDate, setLookupDate] = useState("");
-  const [from, setFrom] = useState(query.from), [to, setTo] = useState(query.to);
+  const [from, setFrom] = useState(query.from), [to, setTo] = useState(toInclusiveEnd(query.to));
   const [month, setMonth] = useState(query.from.slice(0, 7));
   const [employeeId, setEmployeeId] = useState(query.employeeId ?? "");
   const [filters, setFilters] = useState<ListFilters>({ search: "", department: "", status: "" });
@@ -95,7 +96,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
   function apply(event: React.FormEvent, targetMonth = month) {
     event.preventDefault();
     try {
-      const range = monthly ? monthRange(targetMonth) : contracts ? { from, to: nextDate(from) } : { from, to };
+      const monthBounds = monthRange(targetMonth), range = monthly ? { from: monthBounds.from, to: toInclusiveEnd(monthBounds.to) } : contracts ? { from, to: from } : { from, to };
       const next = parseManagementQuery(new URLSearchParams({ ...range, ...(employeeId ? { employeeId } : {}) }));
       setQuery(next); setFilters({ ...draft, search: draft.search.trim() }); setFilterVersion(v => v + 1); setNotice(""); closeDetail();
     } catch (e) { setError(e instanceof Error ? e.message : "조회 조건을 확인하세요."); }
@@ -108,7 +109,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
     if (!selection?.employeeId || !selection.workDate || recalculating) return;
     setRecalculating(true); setNotice(""); setDetailError("");
     try {
-      const response = await fetch("/api/admin/worktime/recalculate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ employeeId: selection.employeeId, from: selection.workDate, to: nextDate(selection.workDate) }) });
+      const response = await fetch("/api/admin/worktime/recalculate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ employeeId: selection.employeeId, from: selection.workDate, to: selection.workDate }) });
       const result = await response.json(); if (!response.ok) throw new Error(result.error);
       setNotice(result.sessions.length ? "재계산을 완료했습니다. 원본과 이전 버전을 보존했습니다." : "재계산할 세션이 없습니다.");
       await Promise.all([refresh(), refreshDetail()]);
@@ -116,14 +117,14 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
     finally { setRecalculating(false); }
   }
   const person = data?.employees.find(p => p.id === query.employeeId);
-  const context = `${person ? `${person.name} · ${person.department}` : "직원 전체"} · ${settings || organization ? "전체 이력" : contracts ? `${query.from} 기준` : holidayMonth ? `${query.from.slice(0, 7)} 조회 월` : settlements ? `${query.from.slice(0, 7)} 정산월` : `${query.from} ~ ${query.to} (종료일 제외)`}`;
+  const context = `${person ? `${person.name} · ${person.department}` : "직원 전체"} · ${settings || organization ? "전체 이력" : contracts ? `${query.from} 기준` : holidayMonth ? `${query.from.slice(0, 7)} 조회 월` : settlements ? `${query.from.slice(0, 7)} 정산월` : `${query.from} ~ ${toInclusiveEnd(query.to)}`}`;
   return <div className="ws-live">
     <div className="ws-page-heading"><p className="ws-live-eyebrow">{area === "admin" ? "ADMIN" : "TEAM"} WORKSPACE</p><h1>{route.title}</h1><p>서울 시간 기준</p></div>
     {area === "admin" && (organization || settings) && <ConfigurationDialog request={editing} onClose={() => setEditing(null)} onSaved={refresh} />}
     <section className="ws-live-card" aria-label="조회 조건"><form className="ws-live-filters" onSubmit={apply}>
       {monthly ? <>{holidayMonth && <button className="ws-secondary" type="button" disabled={busy || !month} onClick={() => moveMonth(-1)}>이전 달</button>}<label>{holidayMonth ? "조회 월" : "정산월"}<input type="month" required aria-label={holidayMonth ? "조회 월" : "정산월"} value={month} onChange={e => setMonth(e.target.value)} /></label>{holidayMonth && <button className="ws-secondary" type="button" disabled={busy || !month} onClick={() => moveMonth(1)}>다음 달</button>}</> : !organization && !settings && <>
         <label>{contracts ? "기준일" : "시작일"}<input type="date" required aria-label={contracts ? "기준일" : "시작일"} value={from} onChange={e => setFrom(e.target.value)} /></label>
-        {!contracts && <label>종료일 (제외)<input type="date" required aria-label="종료일" value={to} onChange={e => setTo(e.target.value)} /></label>}
+        {!contracts && <label>종료일<input type="date" required aria-label="종료일" value={to} onChange={e => setTo(e.target.value)} /></label>}
       </>}
       <label>직원<select aria-label="직원" value={employeeId} onChange={e => setEmployeeId(e.target.value)}><option value="">직원 전체</option>{data?.employees.map(p => <option key={p.id} value={p.id}>{p.name} · {p.department}</option>)}</select></label>
       <label>이름·내용 검색<input type="search" maxLength={settlements ? 254 : undefined} aria-label="이름·내용 검색" value={draft.search} onChange={e => setDraft(f => ({ ...f, search: e.target.value }))} /></label>
@@ -146,7 +147,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
       {attendance && query.employeeId && <form className="ws-live-filters" onSubmit={event => {
         event.preventDefault();
         try {
-          const target = parseManagementQuery(new URLSearchParams({ from: lookupDate, to: nextDate(lookupDate), workDate: lookupDate, employeeId: query.employeeId! }));
+          const target = parseManagementQuery(new URLSearchParams({ from: lookupDate, to: lookupDate, workDate: lookupDate, employeeId: query.employeeId! }));
           if (!selection) trigger.current = document.activeElement as HTMLElement;
           setDetail(undefined); setNotice(""); setSelection(target);
         } catch { setError("근무일을 확인하세요."); }

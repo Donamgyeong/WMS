@@ -4,6 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 import * as s from "@/db/schema";
 import { authorize, type Principal } from "@/modules/identity/domain";
 import { CompensationError, decimal, planPeriod, required, validDate } from "./domain";
+import { toExclusiveEnd } from "@/shared/time/inclusive-end";
 type Db = ReturnType<typeof import("@/db").getDb>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 async function snapshot(tx: Tx, employeeId: string) {
@@ -28,7 +29,9 @@ export async function changeCompensation(db: Db, actor: Principal, employeeId: s
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new CompensationError(400, "잘못된 요청입니다.");
   if (kind !== "contracts") throw new CompensationError(410, "별도 시급 등록은 종료되었습니다. 계약에 시급을 포함해 등록하세요.");
   const b = input as Record<string, unknown>;
-  const from = validDate(b.effectiveFrom), to = b.effectiveTo == null || b.effectiveTo === "" ? null : validDate(b.effectiveTo);
+  const from = validDate(b.effectiveFrom), inclusiveTo = b.effectiveTo == null || b.effectiveTo === "" ? null : validDate(b.effectiveTo);
+  if (inclusiveTo && inclusiveTo < from) throw new CompensationError(400, "종료일은 시작일 이상이어야 합니다.");
+  const to = toExclusiveEnd(inclusiveTo);
   const reason = required(b.reason, "변경 사유");
   const revision = required(b.revision, "조회 버전");
   const hourlyRate = decimal(b.hourlyRate, true);

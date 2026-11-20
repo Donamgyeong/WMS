@@ -10,6 +10,7 @@ import * as s from "@/db/schema";
 import { authorize, AccessError, type Principal } from "@/modules/identity/domain";
 import { getWorktime } from "@/modules/worktime/service";
 import { midnight, dayAfter } from "@/modules/worktime/engine";
+import { toInclusiveEnd } from "@/shared/time/inclusive-end";
 import { duration, dateTime } from "@/modules/dashboard/domain";
 import { adminRoutes, teamRoutes } from "./routes";
 import { settlementListTitle } from "./management-ui";
@@ -18,7 +19,7 @@ import type { ManagementData, ManagementQuery, ManagementSection, ManagementRow 
 import { canCorrectDirectly, directCorrectionPolicy } from "@/modules/attendance/direct-correction-policy";
 const value = (v: unknown) => v === null || v === undefined ? "미확정" : typeof v === "object" ? JSON.stringify(v) : String(v);
 const at = (v: Date | null) => v ? dateTime(v) : "—";
-const effective = (v: { effectiveFrom: string; effectiveTo: string | null }) => `${v.effectiveFrom}~${v.effectiveTo ?? "종료 없음"} (종료일 제외)`;
+const effective = (v: { effectiveFrom: string; effectiveTo: string | null }) => `${v.effectiveFrom}~${toInclusiveEnd(v.effectiveTo) ?? "종료 없음"}`;
 const numericMinutes = (v: string | null) => v === null ? null : Number(v);
 const minutes = (v: string | number | null) => v === null ? "미확정" : duration(Number(v));
 const money = (v: string | null) => v === null ? "미확정" : `${v}원`;
@@ -131,7 +132,7 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     }
     const calculationWarnings = (c: typeof calculations[number]) => ((c.inputSnapshot as { result?: { warnings?: { code: string; workDate: string; actualMinutes: number; requiredMinutes: number }[] } }).result?.warnings ?? []).map(payrollWarning).join(" · ") || "—";
     const calculationRow = (c: typeof calculations[number]) => row(c.id, [names.get(c.employeeId), periods.find(p => p.id === c.payrollPeriodId)?.periodStart, c.status, c.calculationVersion, minutes(c.overtimeMinutes), minutes(c.includedOvertimeMinutes), minutes(c.payableOvertimeMinutes), money(c.additionalOvertimePay), money(c.totalCalculatedPay), c.unresolvedReasons, calculationWarnings(c)], { employeeId: c.employeeId, calculationId: c.id, allocation: { actual: numericMinutes(c.overtimeMinutes), included: numericMinutes(c.includedOvertimeMinutes), payable: numericMinutes(c.payableOvertimeMinutes) } });
-    add("정산 기간", ["시작일", "종료일(제외)", "상태", "확정 시각"], periods.map(p => row(p.id, [p.periodStart, p.periodEnd, p.status, at(p.finalizedAt)])));
+    add("정산 기간", ["시작일", "종료일", "상태", "확정 시각"], periods.map(p => row(p.id, [p.periodStart, toInclusiveEnd(p.periodEnd), p.status, at(p.finalizedAt)])));
     const columns = ["직원·부서", "기간 시작", "상태", "버전", "실제 연장", "포괄 포함", "추가 대상", "추가 지급액", "세전 근로 산정액 (고정수당 포함)", "미확정 사유", "근무·휴게 경고"];
     add(settlementListTitle, columns, [...latest.values()].map(calculationRow));
     if (query.calculationId) {

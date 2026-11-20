@@ -130,7 +130,7 @@ Docker에서는 `docker compose exec app`을 앞에 붙인다. 기존 근무지 
 
 ## 근로시간 계산 엔진
 
-마이그레이션 0006 적용 후 `GET /api/worktime?from=2026-11-01&to=2026-12-01&basis=WORK_DATE`로 본인 일·주·월 근로시간과 구간을 조회한다. `basis=ACTUAL_TIME`은 실제 시각 기준 배분이다. 종료일은 제외하며 주 시작일(`weekStartsOn`)·야간 종료(`nightEndHour`)를 생략하면 관련 결과는 미정으로 유지한다.
+마이그레이션 0006 적용 후 `GET /api/worktime?from=2026-11-01&to=2026-12-01&basis=WORK_DATE`로 본인 일·주·월 근로시간과 구간을 조회한다. `basis=ACTUAL_TIME`은 실제 시각 기준 배분이다. `to`는 종료일을 포함하며 주 시작일(`weekStartsOn`)·야간 종료(`nightEndHour`)를 생략하면 관련 결과는 미정으로 유지한다.
 
 관리자는 `POST /api/admin/worktime/recalculate`에 `employeeId`, `from`, `to`, 선택적 `nightEndHour` JSON을 보내 종료 세션을 새 버전으로 계산한다. 정책·일정 변경 후에는 명시적 재계산이 필요하다. 기존 원본과 파생 이력을 보존한다. 상세 API·미정 정책·권한·후속 범위는 [결정 기록](docs/decisions/0003-worktime-calculation.md), 검증 결과는 [테스트 보고서](docs/worktime-test-results.md)를 참고한다. 개인 대시보드 차트는 서울 시간 월~일의 실제 시각 기준 실근로시간을 표시한다. 월~일은 화면 조회 범위이며 주 시작일·경보 정책을 확정하지 않는다. 진행 중 근무는 잠정 집계하고 미등록 날짜의 근무 여부는 추정하지 않는다. `GET /api/dashboard`는 로그인한 본인 데이터만 제공하며 30초마다 및 출퇴근·휴게 기록 직후 갱신한다.
 

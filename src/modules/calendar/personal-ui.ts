@@ -1,4 +1,5 @@
-import { dayAfter, range } from "./domain";
+import { range } from "./domain";
+import { toInclusiveEnd } from "@/shared/time/inclusive-end";
 export type PersonalQuery = { from: string; to: string; date: string; view: "month" | "range" };
 export type PersonalParams = Record<string, string | string[] | undefined>;
 export function monthRange(month: string) {
@@ -8,14 +9,14 @@ export function monthRange(month: string) {
 export function personalQuery(params: PersonalParams, today: string): PersonalQuery {
   const fallback = { ...monthRange(today.slice(0, 7)), date: today, view: "month" as const };
   try {
-    const date = typeof params.date === "string" ? range(params.date, dayAfter(params.date)).from : undefined;
+    const date = typeof params.date === "string" ? range(params.date, params.date).from : undefined;
     const selectedRange = typeof params.from === "string" && typeof params.to === "string" ? range(params.from, params.to) : date ? monthRange(date.slice(0, 7)) : fallback;
     const isMonth = selectedRange.from.endsWith("-01") && monthRange(selectedRange.from.slice(0, 7)).to === selectedRange.to;
     return { ...selectedRange, date: date && date >= selectedRange.from && date < selectedRange.to ? date : today >= selectedRange.from && today < selectedRange.to ? today : selectedRange.from, view: params.view === "range" || !isMonth ? "range" : "month" };
   } catch { return fallback; }
 }
 export function personalHref(mode: "calendar" | "attendance", query: PersonalQuery) {
-  return `/me/${mode}?${new URLSearchParams(query)}`;
+  return `/me/${mode}?${new URLSearchParams({ ...query, to: toInclusiveEnd(query.to) })}`;
 }
 export function safePersonalReturn(value?: string) {
   if (!value) return "/me/attendance";

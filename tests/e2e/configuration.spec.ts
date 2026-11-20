@@ -67,8 +67,8 @@ for (const width of [1440, 1024, 390, 320]) {
     await policies.getByRole("button", { name: "기본 새 버전 만들기", exact: true }).click();
     const editor = page.getByRole("region", { name: "관리 데이터 편집" });
     await editor.getByLabel("적용 시작일").fill("2021-11-04");
-    const endField = editor.getByLabel("기존 정책 종료일 (제외)");
-    await expect(endField).toHaveValue(end);
+    const endField = editor.getByLabel("기존 정책 종료일");
+    await expect(endField).toHaveValue(new Date(Date.parse(end) - 86400000).toISOString().slice(0, 10));
     await expect(endField).not.toBeEditable();
     await editor.getByLabel("소급 사유").fill("기존 정책 근무시간 정정");
     await editor.getByRole("button", { name: "소급 영향 확인" }).click();
@@ -450,7 +450,7 @@ test("관리자는 종료된 근무의 정책 소급 영향을 검토하고 구�
   const dialog=page.getByRole("dialog");
   await dialog.getByLabel("배정 정책").selectOption("retro");
   await dialog.getByLabel("적용 시작일").fill("2024-11-04");
-  await dialog.getByLabel("적용 종료일 (제외)").fill("2024-11-06");
+  await dialog.getByLabel("적용 종료일").fill("2024-11-06");
   await dialog.getByLabel("소급 사유").fill("근무 정책 정정");
   await dialog.getByRole("button",{name:"소급 영향 확인"}).click();
   await expect(dialog).toContainText("종료 근무 1일");
@@ -474,7 +474,7 @@ for (const width of [1440, 1024, 390, 320]) {
     await expect(minutes).toHaveValue("480");
     await minutes.fill("420");
     await dialog.getByLabel("적용 시작일").fill("2024-11-04");
-    await dialog.getByLabel("적용 종료일 (제외)").fill("2024-11-06");
+    await dialog.getByLabel("적용 종료일").fill("2024-11-06");
     await dialog.getByLabel("소급 사유").fill("근무 시간 정정");
     await dialog.getByRole("button", { name: "소급 영향 확인" }).click();
     await expect(dialog).toContainText("종료 근무 1일");

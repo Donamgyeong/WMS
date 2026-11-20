@@ -1,3 +1,4 @@
+import { toExclusiveEnd } from "@/shared/time/inclusive-end";
 export class CalendarError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -14,9 +15,9 @@ function date(value: unknown, optional = false): string | null {
   return v;
 }
 function period(from: unknown, to: unknown) {
-  const effectiveFrom = date(from)!, effectiveTo = date(to, true);
-  if (effectiveTo && effectiveFrom >= effectiveTo) fail("종료일은 시작일 이후여야 합니다.");
-  return { effectiveFrom, effectiveTo };
+  const effectiveFrom = date(from)!, inclusiveTo = date(to, true);
+  if (inclusiveTo && effectiveFrom > inclusiveTo) fail("종료일은 시작일 이상이어야 합니다.");
+  return { effectiveFrom, effectiveTo: toExclusiveEnd(inclusiveTo) };
 }
 function strings(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > 100 || value.some(v => typeof v !== "string" || !v || v.length > 254)) return fail("직원 선택값을 확인하세요.");
@@ -24,8 +25,8 @@ function strings(value: unknown): string[] {
 }
 export const dayAfter = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
 export function range(from: unknown, to: unknown) {
-  const start = date(from)!, end = date(to)!;
-  if (start >= end || Date.parse(end) - Date.parse(start) > 366 * 86400000) fail("조회 기간은 시작일 포함·종료일 제외, 최대 366일입니다.");
+  const start = date(from)!, end = toExclusiveEnd(date(to)!);
+  if (start >= end || Date.parse(end) - Date.parse(start) > 366 * 86400000) fail("조회 기간은 시작일·종료일 포함, 최대 366일입니다.");
   return { from: start, to: end };
 }
 export const active = (entry: { effectiveFrom: string; effectiveTo: string | null }, day: string) => entry.effectiveFrom <= day && (!entry.effectiveTo || day < entry.effectiveTo);

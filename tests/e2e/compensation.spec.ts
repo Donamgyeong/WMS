@@ -25,7 +25,7 @@ test("계약에 시급을 함께 등록하고 새 버전에서 변경 이력을 
   await dialog.getByLabel("적용 시작일", { exact: true }).fill("2026-12-01");
   await dialog.getByLabel("계약 시급 (원)", { exact: true }).fill("14000");
   await dialog.getByLabel("등록·변경 사유").fill("시급 인상");
-  await expect(dialog).toContainText("종료일을 2026-12-01로 변경");
+  await expect(dialog).toContainText("종료일을 2026-11-30로 변경");
   await dialog.getByRole("button", { name: "새 계약 버전 저장", exact: true }).click();
   await expect(dialog.getByRole("status").filter({ hasText: "저장했습니다" })).toBeVisible();
   expect((await pool.query("select hourly_rate::text from payroll.compensation_contracts order by effective_from")).rows).toEqual([{ hourly_rate: "12000.123456789" }, { hourly_rate: "14000" }]);

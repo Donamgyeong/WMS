@@ -14,7 +14,7 @@ test.afterAll(async () => { await pool.end(); });
 async function login(page: Page) {
   await page.goto("/login"); await page.getByLabel("회사 이메일").fill("employee@example.com"); await page.getByLabel("비밀번호", { exact: true }).fill(initialPassword); await page.getByRole("button", { name: "로그인", exact: true }).click(); await expect(page).toHaveURL(/\/me$/);
 }
-const historyUrl = "/me/attendance?from=2026-10-12&to=2026-11-14&date=2026-11-13&view=range";
+const historyUrl = "/me/attendance?from=2026-10-12&to=2026-11-13&date=2026-11-13&view=range";
 test("근태 상세→정정 대상 전달·변경 비교·신청→조회 조건 복원", async ({ page }) => {
   await login(page); await page.goto(historyUrl);
   await expect(page.getByLabel("적용된 조회 기간")).toContainText("2026-10-12 ~ 2026-11-13");
@@ -46,7 +46,7 @@ test("근태 상세→정정 대상 전달·변경 비교·신청→조회 조�
   expect(saved).toEqual([{ operation: "UPDATE", eventId: "CLOCK_OUT", eventType: "CLOCK_OUT", occurredAt: "2026-11-13T09:10:00.000Z" }]);
   await page.getByRole("link", { name: "이전 근태 조회로 돌아가기 →" }).click();
   await expect(page.getByLabel("시작일", { exact: true })).toHaveValue("2026-10-12");
-  await expect(page.getByLabel("종료일 (포함)", { exact: true })).toHaveValue("2026-11-13");
+  await expect(page.getByLabel("종료일", { exact: true })).toHaveValue("2026-11-13");
   await expect(page.getByRole("heading", { name: "2026-11-13 상세", exact: true })).toBeVisible();
 });
 test("제외할 기록을 식별하고 제외 시 입력을 잠그며 미리보기 변경을 다시 확인한다", async ({ page }) => {

@@ -1,3 +1,4 @@
+import { toInclusiveEnd } from "@/shared/time/inclusive-end";
 export class CompensationError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -15,12 +16,12 @@ export function decimal(value: unknown, positive: boolean): string {
   return value;
 }
 export function planPeriod(rows: Period[], previousId: string | undefined, from: string, to: string | null) {
-  if (to && to <= from) throw new CompensationError(400, "종료일은 시작일 이후여야 합니다.");
+  if (to && to <= from) throw new CompensationError(400, "종료일은 시작일 이상이어야 합니다.");
   const previous = previousId ? rows.find(r => r.id === previousId) : undefined;
   if (previousId && !previous) throw new CompensationError(404, "변경할 이력을 찾을 수 없습니다.");
   if (previous && (from <= previous.effectiveFrom || (previous.effectiveTo && from >= previous.effectiveTo))) throw new CompensationError(409, "변경일은 기존 적용 기간 안에서 시작일 이후여야 합니다.");
   if (previous?.effectiveTo && (!to || to > previous.effectiveTo)) throw new CompensationError(409, "새 이력은 기존 종료일을 초과할 수 없습니다.");
   const conflict = rows.find(r => r.id !== previousId && (!r.effectiveTo || r.effectiveTo > from) && (!to || r.effectiveFrom < to));
-  if (conflict) throw new CompensationError(409, `기존 기간 ${conflict.effectiveFrom} ~ ${conflict.effectiveTo ?? "무기한"}과 겹칩니다.`);
+  if (conflict) throw new CompensationError(409, `기존 기간 ${conflict.effectiveFrom} ~ ${toInclusiveEnd(conflict.effectiveTo) ?? "무기한"}과 겹칩니다.`);
   return previous;
 }

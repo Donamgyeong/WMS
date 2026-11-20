@@ -40,7 +40,7 @@ test("부서원 실제 기록 검색·선택·원본 및 상세 페이지", asyn
   await login(page, "manager"); await page.goto("/team/attendance");
   await expect(page.getByText(/실제 DB 조회/)).toBeVisible();
   await page.getByLabel("시작일", { exact: true }).fill("2026-11-01");
-  await page.getByLabel("종료일", { exact: true }).fill("2026-12-01");
+  await page.getByLabel("종료일", { exact: true }).fill("2026-11-30");
   await page.getByRole("button", { name: "기간 조회" }).click();
   const records = page.getByRole("region", { name: "근무일별 기록", exact: true });
   await expect(records).toContainText("8시간 0분");
@@ -77,23 +77,23 @@ test("직원은 모든 관리 화면·데이터 API 접근이 차단된다", asy
   for (const route of [...teamRoutes, ...adminRoutes]) {
     expect((await page.request.get(route.path)).url()).toContain("/me?denied=1");
     const area = route.key.startsWith("team") ? "team" : "admin";
-    if (route.key !== area) expect((await page.request.get(`/api/${area}/management/${route.key}?from=2026-11-01&to=2026-12-01`)).status()).toBe(403);
+    if (route.key !== area) expect((await page.request.get(`/api/${area}/management/${route.key}?from=2026-11-01&to=2026-11-30`)).status()).toBe(403);
   }
 });
 test("부서장 타부서·임금·검증 비밀 접근 차단", async ({ page }) => {
   await pool.query("update employees set department_id='d2' where id='admin'");
   await login(page, "manager");
   for (const key of ["team-attendance", "team-detail", "team-calendar"]) {
-    const response = await page.request.get(`/api/team/management/${key}?from=2026-11-01&to=2026-12-01`);
+    const response = await page.request.get(`/api/team/management/${key}?from=2026-11-01&to=2026-11-30`);
     expect(response.status()).toBe(200); expect(response.headers()['cache-control']).toBe('no-store');
     const result = await response.json();
     expect(result.employees.some((e: { id: string }) => e.id === 'admin')).toBe(false);
     expect(JSON.stringify(result)).not.toMatch(/hourlyRate|payroll|password|verificationEvidence/);
-    expect((await page.request.get(`/api/team/management/${key}?from=2026-11-01&to=2026-12-01&employeeId=admin`)).status()).toBe(403);
+    expect((await page.request.get(`/api/team/management/${key}?from=2026-11-01&to=2026-11-30&employeeId=admin`)).status()).toBe(403);
   }
-  for (const route of adminRoutes.filter(r => r.key !== 'admin')) expect((await page.request.get(`/api/admin/management/${route.key}?from=2026-11-01&to=2026-12-01`)).status()).toBe(403);
+  for (const route of adminRoutes.filter(r => r.key !== 'admin')) expect((await page.request.get(`/api/admin/management/${route.key}?from=2026-11-01&to=2026-11-30`)).status()).toBe(403);
   await page.context().clearCookies();
-  expect((await page.request.get('/api/team/management/team-calendar?from=2026-11-01&to=2026-12-01')).status()).toBe(401);
+  expect((await page.request.get('/api/team/management/team-calendar?from=2026-11-01&to=2026-11-30')).status()).toBe(401);
 });
 test("실제 대시보드 검색·필터와 미확정 정산", async ({ page }) => {
   await pool.query("update employees set department_id='d2' where id='admin'");

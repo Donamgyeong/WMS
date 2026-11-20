@@ -8,7 +8,7 @@
 - `personal-service.ts`, `personal-http.ts`: 본인 근태 상세·예상 퇴근 조회. 기존 근로시간·출퇴근 서비스 재사용.
 - `personal.tsx`, `personal.module.css`, `estimate-panel.tsx`: 개인 캘린더·기간별 근태·대시보드 예상 퇴근.
 
-적용 기간은 시작 포함·종료 제외다. 변경은 기존 근태·계산·정산을 자동 재작성하지 않는다. 미정 정책은 NULL/보류로 유지한다. 상세 범위·API·검증은 [기능 문서](../../../docs/calendar-personal.md)를 참고한다.
+적용 기간은 시작일·종료일 포함으로 입력하고 내부에는 다음 날 제외 종료로 저장한다. 변경은 기존 근태·계산·정산을 자동 재작성하지 않는다. 미정 정책은 NULL/보류로 유지한다. 상세 범위·API·검증은 [기능 문서](../../../docs/calendar-personal.md)를 참고한다.
 
 ## 개인 화면 사용 흐름
 

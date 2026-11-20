@@ -8,6 +8,12 @@ it("조회 기간·선택일·조회 방식을 URL에서 복원한다", () => {
   const url = new URL(personalHref("attendance", query), "http://wms.local");
   expect(personalQuery(Object.fromEntries(url.searchParams), "2026-11-17")).toEqual(query);
 });
+it("URL의 종료일은 포함 기준이고 내부 조회는 다음 날까지다", () => {
+  const query = personalQuery({ from: "2026-11-01", to: "2026-11-30" }, "2026-11-17");
+  expect(query).toMatchObject({ from: "2026-11-01", to: "2026-12-01", view: "month" });
+  expect(new URL(personalHref("calendar", query), "http://wms.local").searchParams.get("to")).toBe("2026-11-30");
+  expect(personalQuery({ from: "2026-11-05", to: "2026-11-05" }, "2026-11-17")).toMatchObject({ from: "2026-11-05", to: "2026-11-06", view: "range" });
+});
 it("잘못된 날짜·기간은 오늘이 포함된 월로 복구한다", () => {
   expect(personalQuery({ date: "2026-02-30" }, "2026-11-17").date).toBe("2026-11-17");
   expect(personalQuery({ from: "2026-11-10", to: "2026-11-01" }, "2026-11-17").from).toBe("2026-11-01");

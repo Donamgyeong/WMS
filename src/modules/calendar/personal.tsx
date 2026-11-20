@@ -7,6 +7,7 @@ import type { getPersonalAttendance } from "./personal-service";
 import { workDate } from "@/modules/attendance/domain";
 import { duration, dateTime } from "@/modules/dashboard/domain";
 import { dayAfter, range as validateRange } from "./domain";
+import { toInclusiveEnd } from "@/shared/time/inclusive-end";
 import { monthRange, personalHref, personalQuery, personalReason, sourceLabel, type PersonalQuery } from "./personal-ui";
 import styles from "./personal.module.css";
 type Calendar = Awaited<ReturnType<typeof getPersonalCalendar>>;
@@ -14,14 +15,13 @@ type History = Awaited<ReturnType<typeof getPersonalAttendance>>;
 const types = { WORKDAY: "근무일", HOLIDAY: "휴일", DAY_OFF: "휴무일" };
 const events: Record<string, string> = { CLOCK_IN: "출근", CLOCK_OUT: "퇴근", BREAK_START: "휴게 시작", BREAK_END: "휴게 종료" };
 const leaveStatuses: Record<string, string> = { APPROVED: "승인", PENDING: "대기", CANCELLED: "취소", REJECTED: "반려", UNDECIDED: "정책 미정" };
-const previousDate = (day: string) => new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
 const at = (value: Date | string) => dateTime(value);
 export function PersonalView({ mode, initial, focusDetail = false }: { mode: "calendar" | "attendance"; initial?: PersonalQuery; focusDetail?: boolean }) {
   const today = workDate(new Date());
   const start = initial ?? personalQuery({}, today);
   const [view, setView] = useState(start.view);
   const [month, setMonth] = useState(start.from.slice(0, 7));
-  const [from, setFrom] = useState(start.from), [to, setTo] = useState(previousDate(start.to));
+  const [from, setFrom] = useState(start.from), [to, setTo] = useState(toInclusiveEnd(start.to));
   const [query, setQuery] = useState({ from: start.from, to: start.to });
   const [selected, setSelected] = useState(start.date);
   const detailHeading = useRef<HTMLHeadingElement>(null), listHeading = useRef<HTMLHeadingElement>(null);
@@ -36,7 +36,7 @@ export function PersonalView({ mode, initial, focusDetail = false }: { mode: "ca
     try {
       const endpoints = mode === "calendar" ? ["calendar", "attendance"] : ["attendance"];
       const results = await Promise.all(endpoints.map(async endpoint => {
-        const res = await fetch(`/api/me/${endpoint}?${new URLSearchParams(query)}`, { cache: "no-store", signal });
+        const res = await fetch(`/api/me/${endpoint}?${new URLSearchParams({ from: query.from, to: toInclusiveEnd(query.to) })}`, { cache: "no-store", signal });
         const value = await res.json(); if (!res.ok) throw new Error(value.error); return value;
       }));
       if (!signal.aborted) { if (mode === "calendar") { setCalendar(results[0]); setHistory(results[1]); } else setHistory(results[0]); }
@@ -45,7 +45,7 @@ export function PersonalView({ mode, initial, focusDetail = false }: { mode: "ca
   }, [mode, query]);
   useEffect(() => { const controller = new AbortController(); const timer = setTimeout(() => void refresh(controller.signal), 0); return () => { clearTimeout(timer); controller.abort(); }; }, [refresh]);
   function commit(next: { from: string; to: string }, date: string, nextView: PersonalQuery["view"]) {
-    setQuery(next); setSelected(date); setView(nextView); setMonth(next.from.slice(0, 7)); setFrom(next.from); setTo(previousDate(next.to));
+    setQuery(next); setSelected(date); setView(nextView); setMonth(next.from.slice(0, 7)); setFrom(next.from); setTo(toInclusiveEnd(next.to));
     window.history.replaceState(null, "", personalHref(mode, { ...next, date, view: nextView }));
   }
   function changeMonth(value: string, date?: string) {
@@ -73,8 +73,8 @@ export function PersonalView({ mode, initial, focusDetail = false }: { mode: "ca
     <p>서울 시간</p>
     <section className="ws-live-card" aria-label="조회 조건">
       {mode === "attendance" && <div className="ws-inline-actions" role="group" aria-label="조회 방식"><button className={view === "month" ? "ws-primary" : "ws-secondary"} aria-pressed={view === "month"} onClick={() => changeMonth(month)}>월별 조회</button><button className={view === "range" ? "ws-primary" : "ws-secondary"} aria-pressed={view === "range"} onClick={() => commit(query, selected, "range")}>기간 직접 지정</button></div>}
-      {view === "month" || mode === "calendar" ? <div className="ws-live-filters"><button className="ws-secondary" onClick={() => changeMonth(shiftMonth(month, -1))}>이전 달</button><label>조회 월<input type="month" value={month} required onChange={e => changeMonth(e.target.value)} /></label><button className="ws-secondary" onClick={() => changeMonth(shiftMonth(month, 1))}>다음 달</button><button className="ws-secondary" onClick={() => changeMonth(today.slice(0, 7), today)}>오늘</button></div> : <form className="ws-live-filters" onSubmit={e => { e.preventDefault(); try { const next = validateRange(from, dayAfter(to)); commit(next, from, "range"); } catch (e) { setError(e instanceof Error ? e.message : "조회 기간을 확인하세요."); } }}><label>시작일<input type="date" required value={from} onChange={e => setFrom(e.target.value)} /></label><label>종료일 (포함)<input type="date" required value={to} onChange={e => setTo(e.target.value)} /></label><button className="ws-primary" disabled={busy}>기간 조회</button></form>}
-      <p aria-label="적용된 조회 기간">적용됨: {query.from} ~ {previousDate(query.to)} (종료일 포함) · {view === "month" ? "월별 조회" : "사용자 지정 기간"}</p>
+      {view === "month" || mode === "calendar" ? <div className="ws-live-filters"><button className="ws-secondary" onClick={() => changeMonth(shiftMonth(month, -1))}>이전 달</button><label>조회 월<input type="month" value={month} required onChange={e => changeMonth(e.target.value)} /></label><button className="ws-secondary" onClick={() => changeMonth(shiftMonth(month, 1))}>다음 달</button><button className="ws-secondary" onClick={() => changeMonth(today.slice(0, 7), today)}>오늘</button></div> : <form className="ws-live-filters" onSubmit={e => { e.preventDefault(); try { const next = validateRange(from, to); commit(next, from, "range"); } catch (e) { setError(e instanceof Error ? e.message : "조회 기간을 확인하세요."); } }}><label>시작일<input type="date" required value={from} onChange={e => setFrom(e.target.value)} /></label><label>종료일<input type="date" required value={to} onChange={e => setTo(e.target.value)} /></label><button className="ws-primary" disabled={busy}>기간 조회</button></form>}
+      <p aria-label="적용된 조회 기간">적용됨: {query.from} ~ {toInclusiveEnd(query.to)} · {view === "month" ? "월별 조회" : "사용자 지정 기간"}</p>
       <div className="ws-inline-actions"><button className="ws-secondary" disabled={busy} onClick={() => setQuery(q => ({ ...q }))}>다시 조회</button></div>
     </section>
     {busy && <p role="status">조회 중입니다.</p>}{error && <p role="alert">{error}</p>}

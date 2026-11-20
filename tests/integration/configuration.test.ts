@@ -29,7 +29,7 @@ describe("조직·계정·정책·근무지 변경", () => {
     try {
       const finalized = (await pool.query("select * from payroll.payroll_periods where period_start='2021-11-01'")).rows;
       const before = await getConfiguration(db, admin);
-      const body = { action: "policy.create", name: "기본", effectiveFrom: "2021-11-04", effectiveTo: "2021-11-07", reason: "근무 시간 정정", dailyWorkMinutes: 420 };
+      const body = { action: "policy.create", name: "기본", effectiveFrom: "2021-11-04", effectiveTo: "2021-11-06", reason: "근무 시간 정정", dailyWorkMinutes: 420 };
       const result = await change({ ...body, preview: true });
       expect(result).toHaveProperty("preview");
       if (!("preview" in result)) throw new Error("소급 영향 검토 결과가 없습니다.");
@@ -244,7 +244,7 @@ describe("조직·계정·정책·근무지 변경", () => {
 
 it("소급 미리보기 후 구간 안만 교체하고 이전 정책을 복원한다", async () => {
   await pool.query("INSERT INTO work_policies(id,name,version,effective_from) VALUES('retro','변경 정책',1,'2020-01-01')");
-  const input = {action:"policy.assign",employeeIds:["employee"],workPolicyId:"retro",effectiveFrom:"2024-11-04",effectiveTo:"2024-11-09",reason:"정책 적용 누락"};
+  const input = {action:"policy.assign",employeeIds:["employee"],workPolicyId:"retro",effectiveFrom:"2024-11-04",effectiveTo:"2024-11-08",reason:"정책 적용 누락"};
   const result = await change({...input,preview:true});
   if (!("preview" in result) || !result.preview) throw new Error("미리보기 누락");
   await expect(change({...input,review:"outdated"})).rejects.toThrow("다시 확인");

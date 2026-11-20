@@ -6,6 +6,7 @@ import { authorize, type Principal } from "@/modules/identity/domain";
 import { getAttendance } from "@/modules/attendance/service";
 import { getWorktime } from "@/modules/worktime/service";
 import { midnight, dayAfter } from "@/modules/worktime/engine";
+import { toInclusiveEnd } from "@/shared/time/inclusive-end";
 import { dashboardRange } from "@/modules/dashboard/domain";
 import type { Overview } from "./dashboard-types";
 
@@ -44,7 +45,7 @@ export async function getOverview(principal: Principal, area: "team" | "admin", 
         const units = calculations.reduce((n, c) => { const [whole, fraction = ""] = c[key]!.split("."); return n + BigInt(whole) * factor + BigInt(fraction.padEnd(scale, "0")); }, BigInt(0));
         return `${units / factor}.${String(units % factor).padStart(scale, "0")}`;
       };
-      result.settlements.push({ id: period.id, from: period.periodStart, to: period.periodEnd, status: period.status, calculations: calculations.length, unresolved: calculations.filter(c => c.status === "UNRESOLVED").length, additionalPay: sum("additionalOvertimePay"), totalPay: sum("totalCalculatedPay") });
+      result.settlements.push({ id: period.id, from: period.periodStart, to: toInclusiveEnd(period.periodEnd), status: period.status, calculations: calculations.length, unresolved: calculations.filter(c => c.status === "UNRESOLVED").length, additionalPay: sum("additionalOvertimePay"), totalPay: sum("totalCalculatedPay") });
     }
   }
   return result;

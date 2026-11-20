@@ -18,4 +18,9 @@ describe("보상 이력 검증", () => {
     expect(() => planPeriod([], undefined, "2026-12-01", "2026-11-01")).toThrow();
     expect(() => planPeriod(rows, "a", "2026-01-01", null)).toThrow();
   });
+  it("겹침 오류는 저장된 제외 종료일이 아니라 포함 종료일로 안내한다", () => {
+    const rows = [{ id: "a", effectiveFrom: "2026-01-01", effectiveTo: "2026-12-01" }];
+    expect(() => planPeriod(rows, undefined, "2026-11-01", null)).toThrow("2026-01-01 ~ 2026-11-30과 겹칩니다");
+    expect(() => planPeriod([{ id: "b", effectiveFrom: "2026-01-01", effectiveTo: null }], undefined, "2026-11-01", null)).toThrow("무기한");
+  });
 });

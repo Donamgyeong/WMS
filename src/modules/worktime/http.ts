@@ -4,6 +4,7 @@ import { authorize, AccessError } from "@/modules/identity/domain";
 import { isTrustedOrigin } from "@/modules/identity/origins";
 import { getWorktime, recalculate } from "./service";
 import { midnight, WorktimeError } from "./engine";
+import { toExclusiveEnd } from "@/shared/time/inclusive-end";
 function parse(value: unknown, read: boolean) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new WorktimeError(400, "잘못된 입력입니다.");
   const v = value as Record<string, unknown>;
@@ -12,8 +13,8 @@ function parse(value: unknown, read: boolean) {
   for (const key of ["from", "to"]) {
     if (typeof v[key] !== "string" || !/^20\d\d-\d{2}-\d{2}$/.test(v[key] as string) || !Number.isFinite(midnight(v[key] as string).getTime()) || new Date(`${v[key]}T00:00:00Z`).toISOString().slice(0, 10) !== v[key]) throw new WorktimeError(400, "날짜를 확인하세요.");
   }
-  const from = v.from as string, to = v.to as string;
-  if (from >= to || midnight(to).getTime() - midnight(from).getTime() > 366 * 86400000) throw new WorktimeError(400, "집계 기간은 시작일 포함·종료일 제외, 최대 366일입니다.");
+  const from = v.from as string, to = toExclusiveEnd(v.to as string);
+  if (from >= to || midnight(to).getTime() - midnight(from).getTime() > 366 * 86400000) throw new WorktimeError(400, "집계 기간은 시작일·종료일 포함, 최대 366일입니다.");
   if (v.employeeId !== undefined && (typeof v.employeeId !== "string" || !v.employeeId.length || v.employeeId.length > 100)) throw new WorktimeError(400, "직원 ID를 확인하세요.");
   const integer = (key: string, max: number) => {
     if (v[key] === undefined) return undefined;

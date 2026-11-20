@@ -171,6 +171,6 @@ test("선택 주를 차트와 직원 목록, 상세 링크에 함께 적용한�
     await nav.getByRole("button", { name, exact: true }).click();
     await expect(nav).toContainText(shift(offset));
     await expect(list).toContainText(shift(offset) + "~" + shift(offset + 6));
-    await expect(chart.getByRole("link", { name: /employee/ })).toHaveAttribute("href", new RegExp("from=" + shift(offset) + "&to=" + shift(offset + 7)));
+    await expect(chart.getByRole("link", { name: /employee/ })).toHaveAttribute("href", new RegExp("from=" + shift(offset) + "&to=" + shift(offset + 6)));
   }
 });

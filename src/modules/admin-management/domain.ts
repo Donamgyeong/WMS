@@ -1,3 +1,4 @@
+import { toExclusiveEnd } from "@/shared/time/inclusive-end";
 import { isIP } from "node:net";
 export class ConfigurationError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -15,9 +16,9 @@ export function date(value: unknown, optional = false): string | null {
   return v;
 }
 export function period(from: unknown, to: unknown) {
-  const effectiveFrom = date(from)!, effectiveTo = date(to, true);
-  if (effectiveTo && effectiveFrom >= effectiveTo) fail("종료일은 시작일 이후여야 합니다.");
-  return { effectiveFrom, effectiveTo };
+  const effectiveFrom = date(from)!, inclusiveTo = date(to, true);
+  if (inclusiveTo && effectiveFrom > inclusiveTo) fail("종료일은 시작일 이상이어야 합니다.");
+  return { effectiveFrom, effectiveTo: toExclusiveEnd(inclusiveTo) };
 }
 export function password(value: unknown) {
   if (typeof value !== "string" || value.length < 12 || value.length > 128) return fail("임시 비밀번호는 12~128자여야 합니다.");

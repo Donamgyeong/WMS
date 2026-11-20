@@ -109,7 +109,13 @@ export function CorrectionClient({ mode = "employee", initialSessionId, initialW
       {preview && <section className="ws-correction-preview" aria-label="정정 변경 미리보기"><h3 ref={previewHeading} tabIndex={-1}>{preview.workDate} 변경 내용</h3><ul className="ws-row-list" aria-label="변경 내용">{preview.changes.map((change, i) => <li key={i}><ChangeDescription change={change} originals={baseline} /></li>)}</ul><FieldRows rows={[{ label: "신청 사유", value: preview.reason, wide: true }]} /><StatusMessage tone="info">승인 정책에 따라 반영하며, 정책 미정인 경우 반영을 보류합니다.</StatusMessage><div className="ws-inline-actions"><button className="ws-primary" disabled={busy} onClick={submit}>정정 신청</button><button className="ws-secondary" disabled={busy} onClick={() => setPreview(null)}>수정 계속하기</button></div></section>}
     </section>}
     <section aria-label="정정 요청 목록"><h2>정정 요청</h2>{mode === "admin" && <label>처리 상태<select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="">전체</option><option value="PENDING">처리 대기</option><option value="UNDECIDED">정책 미정</option><option value="DONE">처리 완료</option></select></label>}{data && requests?.map(r => <article className="ws-live-card" id={`request-${r.id}`} key={r.id}>
-      <h3>{r.employeeName} · 근무일 {r.workDate ?? "미확인"} · {r.approvalPolicy === directCorrectionPolicy ? "직권 정정" : "신청"} {at(r.createdAt)} · {displayValue(r.status)}</h3><p>{r.approvalPolicy === directCorrectionPolicy ? "정정 사유" : "신청 사유"} {r.reason}</p>{r.decidedByName && <p>처리자: {r.decidedByName} · {r.decisionReason}</p>}
+      <div className="ws-panel-heading"><h3>{r.employeeName} · 근무일 {r.workDate ?? "미확인"}</h3><span className={`ws-request-status ws-request-${r.status.toLowerCase()}`}>{displayValue(r.status)}</span></div>
+      <FieldRows rows={[
+        { label: "구분", value: r.approvalPolicy === directCorrectionPolicy ? "직권 정정" : "신청" },
+        { label: r.approvalPolicy === directCorrectionPolicy ? "정정 일시" : "신청 일시", value: at(r.createdAt) },
+        ...(r.decidedByName ? [{ label: "처리자", value: r.decidedByName }, ...(r.decisionReason ? [{ label: "처리 사유", value: r.decisionReason, wide: true }] : [])] : []),
+        { label: r.approvalPolicy === directCorrectionPolicy ? "정정 사유" : "신청 사유", value: r.reason, wide: true },
+      ]} />
       <details><summary>신청 전 기록</summary>{r.beforeEvents.map(e => <p key={e.id}>{describe(e)}</p>)}</details>
       <ul className="ws-row-list" aria-label="변경 내용">{r.changes.map((change, i) => <li key={i}><ChangeDescription change={change} originals={r.beforeEvents} /></li>)}</ul>
       {r.status === "UNDECIDED" && <StatusMessage tone="warning" title="처리 기준 미정">신청 당시 승인 정책이 미정입니다. 관리자에게 처리 기준을 확인해 주세요.</StatusMessage>}

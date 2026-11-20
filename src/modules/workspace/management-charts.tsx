@@ -12,8 +12,7 @@ export function AllocationChart({ row }: { row?: ManagementRow }) {
   return <section className="ws-live-card" aria-label="연장시간 구성"><h3>실제 연장 {format(actual)}</h3>
     {actual !== null && actual > 0 && included !== null && payable !== null && <div className="ws-time-track" aria-hidden="true"><i style={{width: `${included / actual * 100}%`}} /><i className="ws-extra" style={{width: `${payable / actual * 100}%`}} /></div>}
     <div className="ws-allocation-key"><span>포괄 포함 {format(included)}</span><span>추가 대상 {format(payable)}</span></div>
-    <p className="ws-allocation-pay">추가 지급액 {row.cells[7]}</p>
-    {row.cells[7] === "미확정" && row.allocationReasons?.length ? <ul aria-label="정산 미확정 사유">{row.allocationReasons.map(reason => <li key={reason}>{reason}</li>)}</ul> : null}</section>;
+    <p className="ws-allocation-pay">추가 지급액 {row.cells[7]}</p></section>;
 }
 
 export function DepartmentTree({ rows, onSelect }: { rows: ManagementRow[]; onSelect: (id: string) => void }) {

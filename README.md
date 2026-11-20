@@ -44,7 +44,7 @@ docker compose exec app npm ci
 DEPLOY_HOST=nas.local DEPLOY_USER=admin ./scripts/deploy.sh
 ```
 
-SSH 비밀번호는 프롬프트에 한 번 입력한다(연결 재사용, 저장 안 함). 이어서 sudo 비밀번호를 묻고, 단계마다 `sudo -S`의 stdin으로만 전달한다. 선택 변수: `DEPLOY_PORT`, `DEPLOY_DIR`, `DEPLOY_DOCKER`, `DEPLOY_SUDO`. 현재 커밋(HEAD)만 전송하며 이미지 빌드 → DB 기동 → 마이그레이션 → 앱·터널 기동 → `/api/health` 확인 순으로 수행한다. 최초 관리자 계정은 NAS에서 `cd $DEPLOY_DIR/src && sudo docker compose -f compose.prod.yaml --env-file ../.env.production exec app npm run accounts -- create ...`로 생성한다. 스크립트 테스트: `node --test scripts/deploy.test.mjs`.
+SSH 비밀번호는 프롬프트에 한 번 입력한다(연결 재사용, 저장 안 함). 이어서 sudo 비밀번호를 묻고, 단계마다 `sudo -S`의 stdin으로만 전달한다. 선택 변수: `DEPLOY_PORT`, `DEPLOY_DIR`, `DEPLOY_DOCKER`, `DEPLOY_SUDO`. 현재 커밋(HEAD)만 전송하며 이미지 빌드 → DB 기동 → 마이그레이션 → 앱·터널 기동 → `/api/health` 확인 순으로 수행한다. 최초 관리자 계정은 NAS에서 `cd $DEPLOY_DIR/src && sudo docker compose -f compose.prod.yaml --env-file ../.env.production exec app npm run accounts -- create ...`로 생성한다. 계정 명령이 실패하면 앞에 `ACCOUNTS_DEBUG=1`을 붙여(`exec -e ACCOUNTS_DEBUG=1 app npm run accounts -- ...`) 오류 이름·메시지를 확인한다(비밀번호는 출력하지 않음). 스크립트 테스트: `node --test scripts/deploy.test.mjs`.
 
 ## 호스트에서 Next.js 실행
 

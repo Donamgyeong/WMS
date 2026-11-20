@@ -392,3 +392,17 @@ details.ws-live-note ul { margin: 8px 0 0; padding-left: 18px; display: grid; ga
 .ws-day-kind { padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; background: white; font-size: 12px; }
 .ws-day-kind[data-kind=holiday] { background: #fdecec; border-color: #e2a3a3; color: #b64949; }
 @media (max-width: 767px) { .ws-day-detail { padding: 16px; } }
+
+/* 정정 요청 카드: 요청 세부 내용 패널 */
+.ws-request-detail { display: grid; gap: 12px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 12px; background: #f9fafc; }
+.ws-request-detail h4 { margin: 0; font-size: 14px; }
+.ws-request-detail h5 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.ws-request-detail-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 24px; }
+.ws-request-detail ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ws-request-detail li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: white; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.ws-request-detail p { margin: 0; font-size: 14px; color: var(--muted); }
+.ws-change-op { flex-shrink: 0; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); background: #edf1f9; font-size: 12px; }
+.ws-change-op[data-operation=ADD] { background: #e8f6ec; border-color: #9fd3ae; }
+.ws-change-op[data-operation=EXCLUDE] { background: #fdecec; border-color: #e2a3a3; }
+@media (max-width: 767px) { .ws-request-detail { padding: 12px 14px; } }
+.ws-row-list .ws-change-op { justify-self: start; }

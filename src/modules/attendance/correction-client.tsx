@@ -18,7 +18,8 @@ function describe(event?: { eventType?: string; occurredAt?: Date | string }) {
 }
 function ChangeDescription({ change, originals }: { change: CorrectionChange; originals: OriginalRecord[] }) {
   const before = originals.find(e => e.id === change.eventId);
-  return <>{change.operation === "EXCLUDE" ? `${describe(before)} 제외` : change.operation === "ADD" ? `${describe(change)} 추가` : `${describe(before)} → ${describe(change)}`}</>;
+  const [operation, text] = change.operation === "EXCLUDE" ? ["제외", describe(before)] : change.operation === "ADD" ? ["추가", describe(change)] : ["수정", `${describe(before)} → ${describe(change)}`];
+  return <><span className="ws-change-op" data-operation={change.operation}>{operation}</span><span>{text}</span></>;
 }
 export function CorrectionClient({ mode = "employee", initialSessionId, initialWorkDate, returnTo }: {
   mode?: "employee" | "admin"; initialSessionId?: string; initialWorkDate?: string; returnTo?: string;
@@ -117,8 +118,12 @@ export function CorrectionClient({ mode = "employee", initialSessionId, initialW
         ...(history.length ? history.map(h => ({ label: `${displayValue(h.action)} · ${at(h.createdAt)}`, value: `${h.actorName}${h.reason ? ` · ${h.reason}` : ""}`, wide: true }))
           : r.decidedByName ? [{ label: "처리자", value: r.decidedByName }, ...(r.decisionReason ? [{ label: "처리 사유", value: r.decisionReason, wide: true }] : [])] : []),
       ]} />
-      <details><summary>신청 전 기록</summary>{r.beforeEvents.map(e => <p key={e.id}>{describe(e)}</p>)}</details>
-      <ul className="ws-row-list" aria-label="변경 내용">{r.changes.map((change, i) => <li key={i}><ChangeDescription change={change} originals={r.beforeEvents} /></li>)}</ul>
+      <section className="ws-request-detail" aria-label="요청 세부 내용"><h4>요청 세부 내용</h4>
+        <div className="ws-request-detail-body">
+          <div><h5>신청 전 기록</h5>{r.beforeEvents.length ? <ul aria-label="신청 전 기록">{r.beforeEvents.map(e => <li key={e.id}>{describe(e)}</li>)}</ul> : <p>신청 전 기록이 없습니다.</p>}</div>
+          <div><h5>변경 내용</h5>{r.changes.length ? <ul aria-label="변경 내용">{r.changes.map((change, i) => <li key={i}><ChangeDescription change={change} originals={r.beforeEvents} /></li>)}</ul> : <p>변경 내용이 없습니다.</p>}</div>
+        </div>
+      </section>
       {r.status === "UNDECIDED" && <StatusMessage tone="warning" title="처리 기준 미정">신청 당시 승인 정책이 미정입니다. 관리자에게 처리 기준을 확인해 주세요.</StatusMessage>}
       {r.status === "APPROVED" && <StatusMessage tone="success">{mode === "admin" ? "근로시간 반영 완료 · 임금은 관리자 재계산이 필요합니다. 확정 정산은 별도 조정 검토 대상입니다." : "근로시간에 반영했습니다. 내 근태에서 결과를 확인할 수 있습니다."}</StatusMessage>}
       {mode === "admin" && r.status === "APPROVED" && r.workDate && <p><Link href={`/admin/settlements?employeeId=${encodeURIComponent(r.employeeId)}&month=${r.workDate.slice(0, 7)}`}>{r.employeeName} · {r.workDate.slice(0, 7)} 정산·별도 정정 검토 →</Link></p>}

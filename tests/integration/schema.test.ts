@@ -89,6 +89,18 @@ describe("ERD physical schema", () => {
     await rejected("UPDATE payroll.payroll_calculations SET additional_overtime_pay=0,total_calculated_pay=80000,status='CALCULATED',unresolved_reasons='[]' WHERE id='schema-calc'");
     await rejected("UPDATE payroll.payroll_periods SET status='FINALIZED',finalized_at=now() WHERE id='schema-period'");
   });
+  it("finalizes lines with non-terminating amounts only when the exact amount is preserved", async () => {
+    await calculation();
+    await db.query("UPDATE payroll.compensation_contracts SET allocation_policy='TEST_ONLY',allowance_comparison_policy='TEST_ONLY',fixed_overtime_allowance=100000 WHERE id='schema-contract'");
+    await db.query("INSERT INTO payroll.payroll_line_items(id,payroll_calculation_id,duration_minutes,hourly_rate,multiplier,included_minutes,payable_minutes,basis_snapshot) VALUES ('line','schema-calc',205,15500,1,0,205,'{}')");
+    const finalize = "UPDATE payroll.payroll_calculations SET status='FINALIZED',additional_overtime_pay=10000,total_calculated_pay=90000,unresolved_reasons='[]' WHERE id='schema-calc'";
+    await rejected(finalize);
+    await db.query(`UPDATE payroll.payroll_line_items SET basis_snapshot='{"exactAmount":{"numerator":"158875","denominator":"3"}}' WHERE id='line'`);
+    await db.query("UPDATE payroll.payroll_line_items SET hourly_rate=NULL WHERE id='line'");
+    await rejected(finalize);
+    await db.query("UPDATE payroll.payroll_line_items SET hourly_rate=15500 WHERE id='line'");
+    await db.query(finalize);
+  });
   it("locks finalized calculations, lines, periods and retains adjustment history", async () => {
     await calculation();
     // Test-only policy names; no production policy or seed is decided by this fixture.

@@ -37,6 +37,15 @@ it("과거 미확정 버전을 보존하고 최신 대상만 확정하며 재요
   expect((await pool.query("SELECT * FROM payroll.payroll_finalizations")).rowCount).toBe(1);
   await expect(runPayroll(db, admin, "employee", "2026-11")).rejects.toMatchObject({ status: 409 });
 });
+it("기존에 계산된 미확정 관리자 건이 있어도 일반 직원 정산은 확정된다", async () => {
+  const r = await runPayroll(db, admin, "employee", "2026-11");
+  await pool.query(`INSERT INTO payroll.payroll_calculations(id,payroll_period_id,employee_id,calculation_version,unresolved_reasons,input_snapshot) VALUES ('admin-calc',$1,'admin',1,'["HOURLY_RATE_MISSING"]','{}')`, [r.calculation.payrollPeriodId]);
+  const v = await readFinalization(db, admin, "2026-11");
+  expect(v.blockers).toEqual([]);
+  expect(v.targets.map(t => t.employeeId)).toEqual(["employee"]);
+  await finalizePeriod(db, admin, v.period!.id, { revision: v.revision, calculationIds: v.targets.map(t => t.calculationId) });
+  expect((await pool.query("SELECT status FROM payroll.payroll_calculations WHERE id='admin-calc'")).rows[0].status).toBe("UNRESOLVED");
+});
 it("미확정·저장 합계 변조·입력 변경·대상 누락을 확정하지 않는다", async () => {
   await runPayroll(db, admin, "employee", "2026-11");
   let v = await readFinalization(db, admin, "2026-11");

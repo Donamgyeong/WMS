@@ -44,6 +44,13 @@ describe("임금 계산", () => {
   it("기록된 미정 사유나 승인 대기만 있어도 최종 금액을 보류한다", () => {
     const r = run([segment(60, { unresolvedReasons: ["OVERTIME_APPROVAL_PENDING"] })]); expect(r.totalCalculatedPay).toBeNull();
   });
+  it("휴게 부족은 경고로 남기고 기록된 실근로를 계산하며 다른 미정 사유는 유지한다", () => {
+    const warning = { code: "BREAK_REQUIREMENT_UNMET" as const, workDate: "2026-11-01", actualMinutes: 0, requiredMinutes: 60 };
+    const calculated = run([segment(60)], { unresolvedReasons: [warning.code], warnings: [warning] });
+    expect(calculated.status).toBe("CALCULATED"); expect(calculated.totalCalculatedPay).toBe("10000"); expect(calculated.unresolvedReasons).toEqual([]); expect(calculated.warnings).toEqual([warning]);
+    const pending = run([segment(60, { unresolvedReasons: [warning.code, "OVERTIME_APPROVAL_PENDING"] })], { warnings: [warning] });
+    expect(pending.status).toBe("UNRESOLVED"); expect(pending.totalCalculatedPay).toBeNull(); expect(pending.unresolvedReasons).toEqual(["OVERTIME_APPROVAL_PENDING"]);
+  });
   it("반올림은 구간마다 하지 않고 월 항목 합계에서 한다", () => {
     const r = run([segment(1, { hourlyRate: "10" }), segment(1, { hourlyRate: "10" }, 1), segment(1, { hourlyRate: "10" }, 2)]);
     expect(r.lines[0].grossAmount).toBeNull(); expect(r.lines[0].exactAmount).toEqual({ numerator: "1", denominator: "6" }); expect(r.regularPay).toBe("1");

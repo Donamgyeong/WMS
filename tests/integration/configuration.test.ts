@@ -16,6 +16,56 @@ const future = (days: number) => new Date(Date.now() + days * 86400000).toISOStr
 beforeEach(async () => { await seed(pool); await seedAttendance(pool); });
 afterAll(async () => { await pool.end(); await (globalThis as unknown as { wmsPool?: import("pg").Pool }).wmsPool?.end(); });
 describe("조직·계정·정책·근무지 변경", () => {
+  it("수정한 정책을 검토한 기간의 원래 배정에만 적용하고 확정 정산을 보존한다", async () => {
+    await pool.query("insert into work_policies(id,name,version,effective_from) values('other','다른 정책',1,'2020-01-01')");
+    await pool.query("update employee_policy_assignments set effective_to='2021-11-05' where employee_id='employee'");
+    await pool.query("insert into employee_policy_assignments(id,employee_id,work_policy_id,effective_from) values('other-assignment','employee','other','2021-11-05')");
+    await pool.query("truncate payroll.payroll_periods cascade");
+    await pool.query("insert into payroll.payroll_periods(id,period_start,period_end,status,finalized_at) values('retro-config-final','2021-11-01','2021-12-01','FINALIZED',now())");
+    try {
+      const finalized = (await pool.query("select * from payroll.payroll_periods where period_start='2021-11-01'")).rows;
+      const before = await getConfiguration(db, admin);
+      const body = { action: "policy.retroactive", id: "standard", effectiveFrom: "2021-11-04", effectiveTo: "2021-11-07", reason: "근무 시간 정정", dailyWorkMinutes: 420 };
+      const result = await change({ ...body, preview: true });
+      expect(result).toHaveProperty("preview");
+      if (!("preview" in result)) throw new Error("소급 영향 검토 결과가 없습니다.");
+      const { preview } = result;
+      expect(preview.settlementMonths).toContainEqual({ month: "2021-11", finalized: true });
+      expect((await getConfiguration(db, admin)).revision).toBe(before.revision);
+      await expect(change({ ...body, dailyWorkMinutes: 430, review: preview.revision })).rejects.toMatchObject({ status: 409 });
+      await change({ ...body, review: preview.revision });
+      const after = await getConfiguration(db, admin);
+      const policy = after.policies.find(p => p.id !== "standard" && p.id !== "other")!;
+      expect(policy).toMatchObject({ effectiveFrom: "2021-11-04", effectiveTo: "2021-11-07", dailyWorkMinutes: 420 });
+      expect(after.policies.find(p => p.id === "standard")).toEqual(before.policies.find(p => p.id === "standard"));
+      expect(after.assignments.filter(a => a.employeeId === "employee").sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)).map(a => [a.workPolicyId, a.effectiveFrom, a.effectiveTo])).toEqual([
+        ["standard", "2020-01-01", "2021-11-04"], [policy.id, "2021-11-04", "2021-11-05"], ["other", "2021-11-05", null],
+      ]);
+      expect(after.assignments).toContainEqual(expect.objectContaining({ employeeId: "manager", workPolicyId: "standard", effectiveFrom: "2021-11-07" }));
+      expect((await pool.query("select * from payroll.payroll_periods where period_start='2021-11-01'")).rows).toEqual(finalized);
+      expect((await pool.query("select metadata from payroll.audit_logs where action='policy.update.retroactive' and target_id=$1", [policy.id])).rows[0].metadata).toMatchObject({ sourcePolicyId: "standard", reason: body.reason });
+    } finally {
+      await pool.query("truncate payroll.payroll_periods cascade");
+    }
+  });
+  it("예약 정책 설정을 같은 버전에 저장하고 기존 배정과 적용된 정책을 보존한다", async () => {
+    const start = future(10);
+    const { id } = await change({ action: "policy.create", name: "기본", effectiveFrom: start, breakMinutes: 45 });
+    const before = await getConfiguration(db, admin);
+    await change({ action: "policy.update", id, dailyWorkMinutes: 450, settings: { halfDayBreakMinutes: 30 } });
+    const after = await getConfiguration(db, admin);
+    expect(after.policies).toHaveLength(before.policies.length);
+    expect(after.policies.find(p => p.id === id)).toMatchObject({
+      version: 2, effectiveFrom: start, dailyWorkMinutes: 450, breakMinutes: 45,
+      halfDayBreakMinutes: 30, settings: { halfDayBreakMinutes: 30, allocation: "UNDECIDED" },
+    });
+    expect(after.policies.find(p => p.id === "standard")).toEqual(before.policies.find(p => p.id === "standard"));
+    expect(after.assignments).toEqual(before.assignments);
+    await expect(change({ action: "policy.update", id: "standard" })).rejects.toThrow("새 버전");
+    await expect(change({ action: "policy.update", id, dailyWorkMinutes: -1 })).rejects.toThrow();
+    await expect(change({ action: "policy.update", id, revision: before.revision })).rejects.toThrow("다른 변경");
+    expect((await getConfiguration(db, admin)).revision).toBe(after.revision);
+  });
   it("직원에서 지정한 담당 부서를 부서 정보에 반영하고 제거한다", async () => {
     await change({ action: "employee.save", id: "employee", name: "employee", roles: ["EMPLOYEE", "MANAGER"], departmentIds: ["d1", "d2"] });
     let data = await getConfiguration(db, admin);
@@ -135,4 +185,15 @@ describe("조직·계정·정책·근무지 변경", () => {
     await expect(change({ action: "policy.assign", employeeId: "employee", workPolicyId: id, effectiveFrom: start, effectiveTo: end })).rejects.toThrow("겹칩니다");
     expect(after.policies.find(p => p.id === "standard")?.version).toBe(1);
   });
+});
+
+it("소급 미리보기 후 구간 안만 교체하고 이전 정책을 복원한다", async () => {
+  await pool.query("INSERT INTO work_policies(id,name,version,effective_from) VALUES('retro','변경 정책',1,'2020-01-01')");
+  const input = {action:"policy.assign",employeeIds:["employee"],workPolicyId:"retro",effectiveFrom:"2024-11-04",effectiveTo:"2024-11-09",reason:"정책 적용 누락"};
+  const result = await change({...input,preview:true});
+  if (!("preview" in result) || !result.preview) throw new Error("미리보기 누락");
+  await expect(change({...input,review:"outdated"})).rejects.toThrow("다시 확인");
+  await change({...input,review:result.preview.revision});
+  const rows = (await getConfiguration(db,admin)).assignments.filter(a => a.employeeId === "employee").sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom));
+  expect(rows.map(a=>[a.workPolicyId,a.effectiveFrom,a.effectiveTo])).toEqual([["standard","2020-01-01","2024-11-04"],["retro","2024-11-04","2024-11-09"],["standard","2024-11-09",null]]);
 });

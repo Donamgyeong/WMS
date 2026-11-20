@@ -53,3 +53,48 @@ for (const decision of ["승인", "반려"]) test(`모바일 정정 신청 → �
     expect((await pool.query("select * from work_sessions where calculation_version>1")).rowCount).toBe(decision === "승인" ? 1 : 0);
   } finally { await employee.close(); await admin.close(); }
 });
+
+for (const width of [1440, 1024, 390, 320]) {
+  test(`부서장 직권 정정 검토·반영과 목록 복원 (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await login(page, "manager");
+    await page.goto("/team/attendance?employeeId=employee&from=2026-11-12&to=2026-11-15");
+    const list = page.getByRole("region", { name: "근무일별 기록", exact: true });
+    await list.getByRole("button", { name: /2026-11-13 선택/ }).click();
+    await page.getByRole("button", { name: "직권 정정", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "직권 정정" });
+    await dialog.getByRole("button", { name: "누락 기록 추가" }).click();
+    await dialog.getByLabel("정정 시각", { exact: true }).nth(1).fill("2026-11-13T18:00");
+    await dialog.getByLabel("정정 사유").fill("퇴근 기록 확인");
+    await dialog.getByRole("button", { name: "변경 검토" }).click();
+    await expect(dialog.getByRole("region", { name: "정정 후 기록" })).toContainText("실근로 540분");
+    await expect(dialog.getByRole("link", { name: /차액 검토|정산 재계산/ })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "직권 반영" }).click();
+    await expect(dialog.getByRole("status")).toContainText("직권 정정을 저장했습니다");
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(page.getByRole("region", { name: "정정 신청·처리" })).toContainText("퇴근 기록 확인");
+    await page.getByRole("button", { name: "상세 닫기 · 목록으로" }).click();
+    await expect(list).toContainText("2026-11-13");
+    await expect(page.getByRole("combobox", { name: "직원", exact: true })).toHaveValue("employee");
+  });
+}
+
+test("관리자가 본인 미등록 근무일을 찾아 직권 등록한다", async ({ page }) => {
+  await login(page, "admin");
+  await page.goto("/admin/attendance?employeeId=admin");
+  await page.getByLabel("상세 조회 근무일").fill("2026-11-13");
+  await page.getByRole("button", { name: "근무일 상세 열기" }).click();
+  await page.getByRole("button", { name: "누락 근무 등록" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("정정 시각", { exact: true }).first().fill("2026-11-13T09:00");
+  await dialog.getByLabel("정정 시각", { exact: true }).last().fill("2026-11-13T18:00");
+  await dialog.getByLabel("정정 사유").fill("근무 누락 확인");
+  await dialog.getByRole("button", { name: "변경 검토" }).click();
+  await expect(dialog.getByRole("region", { name: "현재 반영 기록" })).toContainText("기록이 없습니다");
+  await dialog.getByRole("button", { name: "직권 반영" }).click();
+  await expect(dialog.getByRole("status")).toContainText("직권 정정을 저장했습니다");
+  await expect(dialog.getByRole("link", { name: "2026-11 정산 재계산" })).toHaveAttribute("href", "/admin/settlements?month=2026-11&employeeId=admin");
+  expect((await pool.query("select decided_by, employee_id from correction_requests")).rows).toEqual([{ decided_by: "admin", employee_id: "admin" }]);
+});

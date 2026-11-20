@@ -142,3 +142,94 @@ describe("근태 정정·알림 통합", () => {
   });
 
 });
+
+describe("직권 정정", () => {
+  const date = "2026-11-13";
+  const direct = { ...payload(), employeeId: "employee", workDate: date };
+  async function review(principal: Principal, body: Omit<typeof direct, "sessionId" | "changes"> & { sessionId: string | null; changes: (typeof direct.changes[number] & { eventId?: string })[] } = direct) {
+    const { changeDirectCorrection } = await import("../../src/modules/attendance/correction-service");
+    const result = await changeDirectCorrection(principal, { ...body, preview: true });
+    if (result.saved) throw new Error("검토 단계에서 저장되었습니다.");
+    return result;
+  }
+
+  it("관리자 본인과 부서장이 담당 직원을 처리하고 다른 역할과 범위를 제한한다", async () => {
+    const { getDirectCorrection } = await import("../../src/modules/attendance/correction-service");
+    const manager = actor("MANAGER"), admin = actor("ADMIN");
+    await expect(getDirectCorrection(manager, "employee", date)).resolves.toMatchObject({ sessionId: "source" });
+    await expect(getDirectCorrection(manager, "manager", date)).rejects.toMatchObject({ status: 403 });
+    await expect(getDirectCorrection(manager, "admin", date)).rejects.toMatchObject({ status: 403 });
+    await expect(getDirectCorrection(actor(), "employee", date)).rejects.toMatchObject({ status: 403 });
+    await pool.query("update employees set department_id='d2' where id='new'");
+    await expect(getDirectCorrection(manager, "new", date)).rejects.toMatchObject({ status: 403 });
+    await pool.query("insert into employee_roles(employee_id,role) values('new','MANAGER')");
+    await pool.query("update employees set department_id='d1' where id='new'");
+    await expect(getDirectCorrection(manager, "new", date)).rejects.toMatchObject({ status: 403 });
+    await expect(getDirectCorrection(admin, "manager", date)).resolves.toMatchObject({ sessionId: null });
+    await expect(getDirectCorrection(admin, "admin", date)).resolves.toMatchObject({ sessionId: null });
+  });
+
+  it("부서장 반영과 재시도는 원본을 보존하고 정정·감사·알림·계산을 한 번 저장한다", async () => {
+    const { changeDirectCorrection } = await import("../../src/modules/attendance/correction-service");
+    const manager = actor("MANAGER");
+    const preview = await review(manager);
+    expect(preview.months).toEqual([{ month: "2026-11" }]);
+    expect(preview.afterTotals).toMatchObject({ actual: 540, provisional: false });
+    await expect(changeDirectCorrection(manager, { ...direct, reason: "다른 사유", review: preview.review })).rejects.toMatchObject({ status: 409 });
+    const apply = { ...direct, review: preview.review };
+    await expect(changeDirectCorrection(manager, apply)).resolves.toMatchObject({ saved: true });
+    await expect(changeDirectCorrection(manager, apply)).resolves.toMatchObject({ saved: true });
+    expect((await pool.query("select id, event_type from attendance_events")).rows).toEqual([{ id: "in", event_type: "CLOCK_IN" }]);
+    expect((await pool.query("select clock_out_at from work_sessions where id='source'")).rows[0].clock_out_at).toBeNull();
+    expect((await pool.query("select calculation_version from work_sessions order by calculation_version")).rows).toEqual([{ calculation_version: 1 }, { calculation_version: 2 }]);
+    expect((await pool.query("select approval_policy, decided_by from correction_requests")).rows).toEqual([{ approval_policy: "ADMINISTRATIVE", decided_by: "manager" }]);
+    expect((await pool.query("select action, actor_id from payroll.audit_logs")).rows).toEqual([{ action: "attendance.direct-correction", actor_id: "manager" }]);
+    expect((await pool.query("select kind, employee_id from notifications")).rows).toEqual([{ kind: "ADMINISTRATIVE", employee_id: "employee" }]);
+    const added = preview.after.find(event => event.eventType === "CLOCK_OUT")!;
+    const again = { ...direct, requestId: "request-again", changes: [{ operation: "UPDATE", eventId: added.id, eventType: "CLOCK_OUT", occurredAt: "2026-11-13T17:37:00+09:00" }] };
+    const second = await review(manager, again);
+    await expect(changeDirectCorrection(manager, { ...again, review: second.review })).resolves.toMatchObject({ saved: true });
+    expect((await pool.query("select max(calculation_version) as version from work_sessions")).rows[0].version).toBe(3);
+  });
+
+  it("관리자가 누락된 본인 근무를 등록하면서 확정 정산을 보존한다", async () => {
+    const { changeDirectCorrection } = await import("../../src/modules/attendance/correction-service");
+    const admin = actor("ADMIN");
+    const body = { ...direct, employeeId: "admin", sessionId: null, changes: [
+      { operation: "ADD", eventType: "CLOCK_IN", occurredAt: "2026-11-13T09:00:00+09:00" },
+      ...direct.changes,
+    ] };
+    await pool.query("truncate payroll.payroll_periods cascade");
+    try {
+      await pool.query("insert into payroll.payroll_periods(id,period_start,period_end,status,finalized_at) values('final','2026-11-01','2026-12-01','FINALIZED',now())");
+      const finalized = (await pool.query("select * from payroll.payroll_periods")).rows;
+      const preview = await review(admin, body);
+      expect(preview.months).toEqual([{ month: "2026-11", finalized: true }]);
+      await expect(changeDirectCorrection(admin, { ...body, review: preview.review })).resolves.toMatchObject({ saved: true });
+      await expect(changeDirectCorrection(admin, { ...body, review: preview.review })).resolves.toMatchObject({ saved: true });
+      expect((await pool.query("select * from payroll.payroll_periods")).rows).toEqual(finalized);
+      expect((await pool.query("select * from attendance_events where employee_id='admin'")).rowCount).toBe(0);
+      expect((await pool.query("select input_snapshot from work_sessions where employee_id='admin' and calculation_version=1")).rows[0].input_snapshot).toEqual({ origin: "ADMINISTRATIVE" });
+    } finally {
+      await pool.query("truncate payroll.payroll_periods cascade");
+    }
+  });
+
+  it("직원 신청이 처리 대기 중이면 직권 반영을 막는다", async () => {
+    await submitCorrection(actor(), payload());
+    await expect(review(actor("MANAGER"), { ...direct, requestId: "direct-pending" })).rejects.toMatchObject({ status: 409, message: expect.stringContaining("처리 대기") });
+  });
+});
+
+it("월 경계를 넘는 직권 정정은 실제 근무가 속한 정산월을 표시한다", async () => {
+  const { changeDirectCorrection } = await import("../../src/modules/attendance/correction-service");
+  const admin = actor("ADMIN");
+  const body = { employeeId: "admin", workDate: "2026-10-31", sessionId: null, requestId: "cross-month", reason: "야간 기록 보완", preview: true };
+  const preview = (end: string) => changeDirectCorrection(admin, { ...body, changes: [
+    { operation: "ADD", eventType: "CLOCK_IN", occurredAt: "2026-10-31T22:00:00+09:00" },
+    { operation: "ADD", eventType: "CLOCK_OUT", occurredAt: end },
+  ] });
+  await expect(preview("2026-11-01T00:00:00+09:00")).resolves.toMatchObject({ months: [{ month: "2026-10" }] });
+  const overnight = await preview("2026-11-01T01:00:00+09:00");
+  expect(overnight.months.map(month => month.month)).toEqual(["2026-10", "2026-11"]);
+});

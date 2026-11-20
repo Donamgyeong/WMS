@@ -11,10 +11,13 @@ export type WageSegment = {
 export type WageInput = {
   segments: WageSegment[]; settings: PolicySettings; includedMinutes: number;
   fixedAllowance: string | null; unresolvedReasons: string[];
+  warnings?: { code: "BREAK_REQUIREMENT_UNMET" | "WORK_REQUIREMENT_UNMET"; workDate: string; actualMinutes: number; requiredMinutes: number }[];
 };
 export function calculatePayroll(input: WageInput) {
   const settings = { ...defaultSettings, ...input.settings };
   const reasons = new Set(input.unresolvedReasons);
+  const warnings = [...(input.warnings ?? [])];
+  reasons.delete("BREAK_REQUIREMENT_UNMET");
   const segments = [...input.segments].sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
   if (!Number.isInteger(input.includedMinutes) || input.includedMinutes < 0) throw new Error("Invalid included minutes");
   const minutes = (ms: number) => String(ms / 60000);
@@ -26,7 +29,7 @@ export function calculatePayroll(input: WageInput) {
     const ms = s.endedAt.getTime() - s.startedAt.getTime();
     if (!Number.isSafeInteger(ms) || ms <= 0 || i && s.startedAt < segments[i - 1].endedAt) throw new Error("Invalid or overlapping wage segments");
     actualMs += ms;
-    s.unresolvedReasons.forEach(r => reasons.add(r));
+    s.unresolvedReasons.forEach(r => { if (r !== "BREAK_REQUIREMENT_UNMET") reasons.add(r); });
     if (s.isOvertime === null) { overtimeKnown = false; regularKnown = false; reasons.add("OVERTIME_CLASSIFICATION"); }
     if (s.isOvertime) { overtimeMs += ms; if (s.isNight) nightMs += ms; if (s.isNight === null) nightKnown = false; }
     if (s.hourlyRate === null) reasons.add("HOURLY_RATE_MISSING");
@@ -102,7 +105,7 @@ export function calculatePayroll(input: WageInput) {
     fixedAllowance: fixedPay,
     grossPay: totalCalculatedPay,
     statutoryOvertime: m.exact(statutory), excludedOvertime: m.exact(excluded), allowanceShortfall: fixed ? m.exact(m.max(zero, m.sub(statutory, fixed))) : null,
-    unresolvedReasons,
+    unresolvedReasons, warnings,
     lines: lines.map(line => {
       const { ms, amount, eligible, ...output } = line;
       void ms; void amount; void eligible;

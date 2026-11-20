@@ -289,3 +289,17 @@
 .ws-employee-picker small { display: block; color: var(--muted); }
 .ws-employee-picker label:has(input[type=checkbox]:checked) { border-color: var(--navy); background: #f4f6f8; }
 .ws-management-table td button + button { margin-inline-start: 4px; }
+
+.ws-time-track .ws-over-limit { background: #ac372b; }
+.ws-excess { display: block; color: #952d24; font-weight: 700; }
+@media (min-width: 601px) {
+  .ws-time-bars li > :is(a,button,div) { grid-template-columns: minmax(5rem,1fr) minmax(3rem,3fr) 10rem; }
+}
+.ws-daily-unknown { grid-column: span 2; color: var(--muted); }
+.ws-allocation-key { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-block: .6rem; }
+.ws-allocation-key span::before { content: ""; display: inline-block; width: .75rem; height: .75rem; margin-inline-end: .35rem; border-radius: 2px; background: #465f92; }
+.ws-allocation-key span + span::before { background: #39827a; }
+.ws-allocation-pay { border-top: 1px solid var(--line); padding-top: .65rem; }
+.ws-month-grid button[data-kind] { min-height: 3rem; background: white; }
+.ws-month-grid button[data-kind=weekend] { background: #edf1f6; }
+.ws-month-grid button[data-kind=holiday] { background: #f4ecdf; color: #67461c; }

@@ -13,14 +13,14 @@ export function DailyAttendanceChart({ rows, onSelect }: { rows: ManagementRow[]
     <div className="ws-inline-actions">{metrics.slice(1).map((metric, i) => <label key={metric}><input type="checkbox" checked={active[i+1]} onChange={() => setActive(values => values.map((v, k) => k === i + 1 ? !v : v))} />{metric}</label>)}</div>
     {rows.length ? <ul className="ws-daily-chart" aria-label="일별 근로시간 막대그래프">
       {rows.map(row => <li key={row.id}>
-        <button type="button" className="ws-daily-date" onClick={() => onSelect(row)} aria-label={`${row.workDate} 근태 상세 선택`}>{row.workDate}</button>
+        <button type="button" className="ws-daily-date" onClick={() => onSelect(row)} aria-label={`${row.workDate} 근태 상세 선택${row.provisional ? " · 잠정" : ""}`}>{row.workDate}{row.provisional && <small> · 잠정</small>}</button>
         <div className="ws-daily-metrics">{metrics.map((metric, index) => {
           if (!active[index]) return null;
           const value = row.dailyMinutes?.[index] ?? null;
           return <div className="ws-daily-metric" key={metric}>
             <span>{metric}</span>
-            <span className="ws-daily-track" aria-hidden="true"><span className={`ws-daily-bar ws-daily-bar-${index}`} style={{ width: `${value === null ? 0 : value / maximum * 100}%` }} /></span>
-            <span>{value === null ? "미확정" : row.cells[index + 2]}</span>
+            {value === null ? <span className="ws-daily-unknown">미확정</span> : <><span className="ws-daily-track" aria-hidden="true"><span className={`ws-daily-bar ws-daily-bar-${index}`} style={{ width: `${value / maximum * 100}%` }} /></span>
+            <span>{row.cells[index + 2]}</span></>}
           </div>;
         })}</div>
       </li>)}

@@ -5,7 +5,8 @@ import type { correctionInbox } from "./correction-service";
 import { displayValue } from "@/modules/workspace/management-ui";
 import { recordLabels, safePersonalReturn } from "@/modules/calendar/personal-ui";
 import { createAttendanceRequestId } from "./request-id";
-import { eventTypes, type EventType } from "./domain";
+import { CorrectionRecords } from "./correction-records";
+import { directCorrectionPolicy } from "./direct-correction-policy";
 import { parseCorrection, replayCorrections, validateCorrectedEvents, type CorrectionChange } from "./correction-domain";
 import { correctionChanges, localInputTime, type CorrectionDraft, type OriginalRecord } from "./correction-editor-domain";
 type Inbox = Awaited<ReturnType<typeof correctionInbox>>;
@@ -98,12 +99,7 @@ export function CorrectionClient({ mode = "employee", initialSessionId, initialW
       <form className="ws-correction-form" onChange={() => setPreview(null)} onSubmit={e => { e.preventDefault(); prepare(); }}>
         <fieldset disabled={busy} className="ws-correction-fields">
         <label>근무일<select aria-label="근무일" required value={sessionId} onChange={e => choose(data?.sessions.find(s => s.id === e.target.value))}><option value="">선택하세요</option>{data?.sessions.map(s => <option key={s.id} value={s.id}>{s.workDate}</option>)}</select></label>
-        {draft.map((row, i) => <fieldset className="ws-correction-record" key={i}><legend>{i + 1}번째 기록{row.exclude ? " · 제외 예정" : ""}</legend><div className="ws-live-filters">
-          <label>기록 종류<select aria-label={`기록 종류 ${i + 1}`} disabled={row.exclude} value={row.eventType} onChange={e => setDraft(rows => rows.map((v, k) => k === i ? { ...v, eventType: e.target.value as EventType } : v))}>{eventTypes.map(v => <option key={v} value={v}>{recordLabels[v]}</option>)}</select></label>
-          <label>정정 시각<input aria-label="정정 시각" disabled={row.exclude} required={!row.exclude} type="datetime-local" step="0.001" value={row.time} onChange={e => setDraft(rows => rows.map((v, k) => k === i ? { ...v, time: e.target.value } : v))} /></label>
-          {row.id ? <label className="ws-correction-exclude"><input type="checkbox" checked={row.exclude} onChange={e => setDraft(rows => rows.map((v, k) => k === i ? { ...v, exclude: e.target.checked } : v))} />기록 제외</label> : <button className="ws-secondary" type="button" onClick={() => setDraft(rows => rows.filter((_, k) => k !== i))}>추가 취소</button>}
-        </div></fieldset>)}
-        <button className="ws-secondary" type="button" disabled={!sessionId} onClick={() => { setPreview(null); setDraft(rows => [...rows, { eventType: "CLOCK_OUT", time: "", exclude: false }]); }}>누락 기록 추가</button>
+        <CorrectionRecords draft={draft} onChange={setDraft} disabled={!sessionId} onAdd={() => setPreview(null)} />
         <label>신청 사유<textarea aria-label="신청 사유" required maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} /></label>
         <button className="ws-correction-action" disabled={!sessionId}>변경 미리보기</button>
         </fieldset>
@@ -111,7 +107,7 @@ export function CorrectionClient({ mode = "employee", initialSessionId, initialW
       {preview && <section className="ws-correction-preview" aria-label="정정 변경 미리보기"><h3 ref={previewHeading} tabIndex={-1}>{preview.workDate} 변경 내용</h3><ul>{preview.changes.map((change, i) => <li key={i}><ChangeDescription change={change} originals={baseline} /></li>)}</ul><p>신청 사유: {preview.reason}</p><p>승인 정책에 따라 반영하며, 정책 미정인 경우 반영을 보류합니다.</p><div className="ws-inline-actions"><button className="ws-primary" disabled={busy} onClick={submit}>정정 신청</button><button className="ws-secondary" disabled={busy} onClick={() => setPreview(null)}>수정 계속하기</button></div></section>}
     </section>}
     <section aria-label="정정 요청 목록"><h2>정정 요청</h2>{mode === "admin" && <label>처리 상태<select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="">전체</option><option value="PENDING">처리 대기</option><option value="UNDECIDED">정책 미정</option><option value="DONE">처리 완료</option></select></label>}{data && requests?.map(r => <article className="ws-live-card" id={`request-${r.id}`} key={r.id}>
-      <h3>{r.employeeName} · 근무일 {r.workDate ?? "미확인"} · 신청 {at(r.createdAt)} · {displayValue(r.status)}</h3><p>신청 사유: {r.reason}</p>{r.decidedByName && <p>처리자: {r.decidedByName} · {r.decisionReason}</p>}
+      <h3>{r.employeeName} · 근무일 {r.workDate ?? "미확인"} · {r.approvalPolicy === directCorrectionPolicy ? "직권 정정" : "신청"} {at(r.createdAt)} · {displayValue(r.status)}</h3><p>{r.approvalPolicy === directCorrectionPolicy ? "정정 사유" : "신청 사유"} {r.reason}</p>{r.decidedByName && <p>처리자: {r.decidedByName} · {r.decisionReason}</p>}
       <details><summary>신청 전 기록</summary>{r.beforeEvents.map(e => <p key={e.id}>{describe(e)}</p>)}</details>
       <ul>{r.changes.map((change, i) => <li key={i}><ChangeDescription change={change} originals={r.beforeEvents} /></li>)}</ul>
       {r.status === "UNDECIDED" && <p>신청 당시 승인 정책이 미정입니다. 관리자에게 처리 기준을 확인해 주세요.</p>}

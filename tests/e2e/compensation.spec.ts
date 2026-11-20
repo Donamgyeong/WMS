@@ -17,6 +17,8 @@ test("계약에 시급을 함께 등록하고 새 버전에서 변경 이력을 
   await dialog.getByLabel("적용 시작일", { exact: true }).fill("2026-01-01");
   await dialog.getByLabel("계약 시급 (원)", { exact: true }).fill("12000.123456789");
   await dialog.getByLabel("등록·변경 사유").fill("최초 등록");
+  await expect(dialog.getByLabel("고정 연장수당 (원, 미입력 시 0원)")).toHaveValue("");
+  await expect(dialog).toContainText("고정 연장수당 0원");
   await dialog.getByRole("button", { name: "계약 등록", exact: true }).click();
   await expect(dialog.getByRole("status").filter({ hasText: "저장했습니다" })).toBeVisible();
   await dialog.getByLabel("계약 버전 대상").selectOption({ label: "2026-01-01 ~ 무기한 새 버전" });
@@ -27,7 +29,7 @@ test("계약에 시급을 함께 등록하고 새 버전에서 변경 이력을 
   await dialog.getByRole("button", { name: "새 계약 버전 저장", exact: true }).click();
   await expect(dialog.getByRole("status").filter({ hasText: "저장했습니다" })).toBeVisible();
   expect((await pool.query("select hourly_rate::text from payroll.compensation_contracts order by effective_from")).rows).toEqual([{ hourly_rate: "12000.123456789" }, { hourly_rate: "14000" }]);
-  expect((await pool.query("select fixed_overtime_allowance from payroll.compensation_contracts")).rows[0].fixed_overtime_allowance).toBeNull();
+  expect((await pool.query("select fixed_overtime_allowance from payroll.compensation_contracts order by effective_from")).rows).toEqual([{ fixed_overtime_allowance: "0" }, { fixed_overtime_allowance: "0" }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: "test-results/compensation-mobile.png", fullPage: true });
   await dialog.getByRole("button", { name: "닫기", exact: true }).click();

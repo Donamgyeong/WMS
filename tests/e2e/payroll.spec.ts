@@ -31,3 +31,32 @@ test("모바일 정책 등록과 월 계산·멱등 저장·미확정 표시", a
   expect((await pool.query("SELECT total_calculated_pay FROM payroll.payroll_calculations ORDER BY calculation_version")).rows.map(r => r.total_calculated_pay)).toEqual(["110000", null]);
   await page.screenshot({ path: "test-results/payroll-calculation-mobile.png", fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("휴게·근무시간 부족은 정산 경고로 표시하고 금액을 계산한다", async ({ page }) => {
+  await pool.query("TRUNCATE attendance_events CASCADE");
+  await pool.query("UPDATE work_sessions SET clock_out_at='2026-11-13T15:00:00+09:00' WHERE id='wage-source'");
+  await pool.query("INSERT INTO attendance_events(id,employee_id,work_session_id,event_type,occurred_at,source,verification_status,verification_evidence,request_id) VALUES ('short-in','employee','wage-source','CLOCK_IN','2026-11-13T09:00:00+09:00','PC','ACCEPTED','{}','short-in'),('short-out','employee','wage-source','CLOCK_OUT','2026-11-13T15:00:00+09:00','PC','ACCEPTED','{}','short-out')");
+  await page.goto("/login"); await page.getByLabel("회사 이메일").fill("admin@example.com"); await page.getByLabel("비밀번호", { exact: true }).fill(initialPassword); await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await page.goto("/admin/settlements");
+  const filters = page.getByRole("region", { name: "조회 조건" });
+  await filters.getByLabel("정산월", { exact: true }).fill("2026-11"); await filters.getByRole("button", { name: "월 조회", exact: true }).click();
+  await page.getByRole("button", { name: "월 임금 계산", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "월 임금 계산" });
+  await dialog.getByLabel("계산 직원").selectOption("employee"); await dialog.getByLabel("정산월", { exact: true }).fill("2026-11");
+  await dialog.getByRole("button", { name: "월 임금 계산·저장" }).click();
+  await expect(dialog.getByRole("status")).toContainText("70000원");
+  await expect(dialog.getByRole("status")).toContainText("경고:");
+  await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+  for (const width of [1440, 1024, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const list = page.getByRole("region", { name: "정산 목록 · 직원별 최신 버전", exact: true });
+    await expect(list.getByText(/기록된 휴게시간이 의무 휴게시간보다 짧습니다/)).toBeVisible();
+    await expect(list.getByText(/기록된 실근로시간이 의무 실근로시간보다 짧습니다/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole("button", { name: "월 정산 확정 검토", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "월 정산 확정", exact: true });
+    await expect(confirm).toContainText("70000원");
+    expect(await confirm.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await confirm.getByRole("button", { name: "닫기", exact: true }).click();
+  }
+});

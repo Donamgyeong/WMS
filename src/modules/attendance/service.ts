@@ -76,6 +76,14 @@ export async function recordAttendance(employeeId: string, input: Input, headers
     const result = await status(tx, employeeId, now);
     const [session] = await tx.select().from(workSessions).where(eq(workSessions.id, sessionId));
     await tx.update(workSessions).set({ clockOutAt: next === "FINISHED" ? now : null, actualWorkMinutes: String(result.actualWorkMinutes), breakMinutes: String(result.breakMinutes), status: next === "FINISHED" ? "UNRESOLVED" : "OPEN", inputSnapshot: { ...(session.inputSnapshot as object), eventIds: result.events.map(e => e.id) } }).where(eq(workSessions.id, sessionId));
+    if (next === "FINISHED") {
+      const pending = await tx.execute(sql`select 1 from payroll.audit_logs where action='policy.retroactive' and metadata->'openSessions' ? ${sessionId} limit 1`);
+      if (pending.rows.length) {
+        const { recalculateInTransaction } = await import("@/modules/worktime/service");
+        const { dayAfter } = await import("@/modules/worktime/engine");
+        await recalculateInTransaction(tx, employeeId, { from: session.workDate, to: dayAfter(session.workDate) });
+      }
+    }
     return { rejected: false, eventId, replayed: false };
   });
   if (outcome.rejected) throw new AttendanceError(403, source === "PC"

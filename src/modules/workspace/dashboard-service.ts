@@ -9,9 +9,10 @@ import { midnight, dayAfter } from "@/modules/worktime/engine";
 import { dashboardRange } from "@/modules/dashboard/domain";
 import type { Overview } from "./dashboard-types";
 
-export async function getOverview(principal: Principal, area: "team" | "admin"): Promise<Overview> {
+export async function getOverview(principal: Principal, area: "team" | "admin", day?: string): Promise<Overview> {
   authorize(principal, area === "admin" ? "ADMIN" : "MANAGER");
   const db = getDb(), range = dashboardRange(new Date());
+  const week = day ? dashboardRange(new Date(day)) : range;
   // Scope is applied in SQL before any employee attendance is loaded, even for dual-role users.
   const scope = area === "team" ? (principal.departmentIds.length ? inArray(employees.departmentId, principal.departmentIds) : sql`false`) : undefined;
   const people = await db.select({ id: employees.id, name: sql<string>`coalesce(${employees.name}, ${user.name})`, departmentId: employees.departmentId, department: departments.name }).from(employees).innerJoin(user, eq(user.id, employees.userId)).leftJoin(departments, eq(departments.id, employees.departmentId)).where(and(eq(employees.active, true), scope)).orderBy(asc(user.name), asc(employees.id));
@@ -25,10 +26,10 @@ export async function getOverview(principal: Principal, area: "team" | "admin"):
   // Bound database concurrency: each existing service owns a transaction/employee lock.
   for (const person of people) {
     const attendance = await getAttendance(person.id);
-    const report = await getWorktime(principal, person.id, { from: range.from, to: range.to, basis: "ACTUAL_TIME" });
+    const report = await getWorktime(principal, person.id, { from: week.from, to: week.to, basis: "ACTUAL_TIME" });
     rows.push({ ...person, department: person.department ?? "부서 미배정", state: attendance.state, todayMinutes: report.daily.find(d => d.key === range.today)?.actualWorkMinutes ?? 0, weekMinutes: report.daily.reduce((n, d) => n + d.actualWorkMinutes, 0), provisional: report.sessions.some(s => s.calculation.provisional), missingDates: missing.filter(m => m.employeeId === person.id).map(m => m.date), onLeave: leaves.some(l => l.employeeId === person.id), unresolved: report.sessions.some(s => s.calculation.unresolvedReasons.some(r => r !== "OPEN_SESSION")) });
   }
-  const result: Overview = { area, today: range.today, from: range.from, to: new Date(new Date(`${range.to}T00:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10), asOf: new Date().toISOString(), departments: departmentList, employees: rows };
+  const result: Overview = { area, today: range.today, from: week.from, to: new Date(new Date(`${week.to}T00:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10), asOf: new Date().toISOString(), departments: departmentList, employees: rows };
   // Payroll is queried and serialized exclusively after the ADMIN guard above.
   if (area === "admin") {
     const periods = await db.select().from(payrollPeriods).orderBy(desc(payrollPeriods.periodStart)).limit(6);

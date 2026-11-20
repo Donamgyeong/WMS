@@ -21,6 +21,33 @@ it("실제 원본으로 기본·포괄·고정수당 부족액과 상세 근거�
   const data = await readPayroll(db, admin, "employee", "2026-11"); expect(data.lines).toHaveLength(3); expect(data.lines.every(l => (l.basisSnapshot as { sourceSessionId: string }).sourceSessionId === "wage-source")).toBe(true);
   expect((await pool.query("SELECT * FROM attendance_events")).rowCount).toBe(4);
 });
+it("휴게·근무시간 부족은 날짜별 경고로 보존하고 실제 근로시간으로 정산한다", async () => {
+  await pool.query("TRUNCATE attendance_events CASCADE");
+  await pool.query("UPDATE work_sessions SET clock_out_at='2026-11-13T15:00:00+09:00' WHERE id='wage-source'");
+  await pool.query("INSERT INTO attendance_events(id,employee_id,work_session_id,event_type,occurred_at,source,verification_status,verification_evidence,request_id) VALUES ('short-in','employee','wage-source','CLOCK_IN','2026-11-13T09:00:00+09:00','PC','ACCEPTED','{}','short-in'),('short-out','employee','wage-source','CLOCK_OUT','2026-11-13T15:00:00+09:00','PC','ACCEPTED','{}','short-out')");
+  const saved = await runPayroll(db, admin, "employee", "2026-11");
+  expect(saved.calculation.status).toBe("CALCULATED");
+  expect(saved.calculation.totalCalculatedPay).toBe("70000");
+  expect(saved.calculation.unresolvedReasons).toEqual([]);
+  expect(saved.result?.warnings).toEqual([
+    { code: "BREAK_REQUIREMENT_UNMET", workDate: "2026-11-13", actualMinutes: 0, requiredMinutes: 60 },
+    { code: "WORK_REQUIREMENT_UNMET", workDate: "2026-11-13", actualMinutes: 360, requiredMinutes: 480 },
+  ]);
+  const read = await readPayroll(db, admin, "employee", "2026-11");
+  expect((read.calculation.inputSnapshot as { result: { warnings: unknown[] } }).result.warnings).toEqual(saved.result?.warnings);
+  const { readFinalization, finalizePeriod } = await import("../../src/modules/settlement/service");
+  const preview = await readFinalization(db, admin, "2026-11");
+  await finalizePeriod(db, admin, preview.period!.id, { revision: preview.revision, calculationIds: preview.targets.map(t => t.calculationId) });
+  expect((await pool.query("SELECT status FROM payroll.payroll_calculations WHERE id=$1", [saved.calculation.id])).rows[0].status).toBe("FINALIZED");
+});
+it("기존 계약의 빈 고정 연장수당은 원문을 보존하면서 0원으로 계산한다", async () => {
+  await pool.query("UPDATE payroll.compensation_contracts SET fixed_overtime_allowance=NULL WHERE id='contract'");
+  const { calculation } = await runPayroll(db, admin, "employee", "2026-11");
+  expect(calculation.fixedAllowancePay).toBe("0");
+  expect(calculation.status).toBe("CALCULATED");
+  expect(calculation.unresolvedReasons).not.toContain("FIXED_ALLOWANCE_MISSING");
+  expect((await pool.query("SELECT fixed_overtime_allowance FROM payroll.compensation_contracts WHERE id='contract'")).rows[0].fixed_overtime_allowance).toBeNull();
+});
 it("동시 실행은 하나의 버전을 저장하고 시급 변경은 새 버전으로 보존한다", async () => {
   const results = await Promise.all([runPayroll(db, admin, "employee", "2026-11"), runPayroll(db, admin, "employee", "2026-11")]);
   expect(results.map(r => r.replayed).sort()).toEqual([false, true]);

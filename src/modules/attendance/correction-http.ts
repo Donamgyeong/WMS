@@ -4,13 +4,14 @@ import { authorize, AccessError } from "@/modules/identity/domain";
 import { isTrustedOrigin } from "@/modules/identity/origins";
 import { AttendanceError } from "./domain";
 import { WorktimeError } from "@/modules/worktime/engine";
-import { correctionInbox, submitCorrection, decideCorrection, readNotification } from "./correction-service";
-export async function correctionHttp(request: Request, scope: "employee" | "admin" = "employee") {
+import { correctionInbox, submitCorrection, decideCorrection, readNotification, getDirectCorrection, changeDirectCorrection } from "./correction-service";
+export async function correctionHttp(request: Request, scope: "employee" | "admin" | "direct" = "employee") {
   const headers = { "Cache-Control": "no-store" };
   try {
     const actor = authorize(await currentPrincipal(request.headers), scope === "admin" ? "ADMIN" : undefined);
     if (request.method === "GET") {
       const params = new URL(request.url).searchParams;
+      if (scope === "direct") return Response.json(await getDirectCorrection(actor, params.get("employeeId") ?? "", params.get("workDate") ?? ""), { headers });
       if ([...params.keys()].some(key => key !== "sessionId" || scope === "admin") || params.getAll("sessionId").length > 1) throw new AttendanceError(400, "조회 조건을 확인하세요.");
       const sessionId = params.get("sessionId") ?? undefined;
       if (sessionId !== undefined && (!sessionId.trim() || sessionId.length > 100)) throw new AttendanceError(400, "정정 대상을 확인하세요.");
@@ -20,6 +21,7 @@ export async function correctionHttp(request: Request, scope: "employee" | "admi
     if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") throw new AttendanceError(415, "JSON 요청이 필요합니다.");
     let body;
     try { body = await request.json(); } catch { throw new AttendanceError(400, "잘못된 JSON입니다."); }
+    if (scope === "direct") return Response.json(await changeDirectCorrection(actor, body), { headers });
     const action = new URL(request.url).searchParams.get("action");
     if ((action === "decide" && scope !== "admin") || (!action && scope === "admin")) throw new AttendanceError(403, "신청은 직원 페이지, 승인은 관리자 페이지에서 처리하세요.");
     if (action && !["decide", "read"].includes(action)) throw new AttendanceError(400, "지원하지 않는 작업입니다.");

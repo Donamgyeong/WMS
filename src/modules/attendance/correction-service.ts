@@ -3,13 +3,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import * as s from "@/db/schema";
-import { authorize, type Principal } from "@/modules/identity/domain";
+import { AccessError, authorize, type Principal } from "@/modules/identity/domain";
 import { parseSettings } from "@/modules/policy/settings";
 import { loadInput, type Tx } from "@/modules/worktime/repository";
 import { recalculateInTransaction } from "@/modules/worktime/service";
-import { dayAfter } from "@/modules/worktime/engine";
-import { AttendanceError } from "./domain";
+import { calculate, dayAfter } from "@/modules/worktime/engine";
+import { AttendanceError, workDate } from "./domain";
 import { parseCorrection, replayCorrections, validateCorrectedEvents } from "./correction-domain";
+import { canCorrectDirectly, directCorrectionPolicy } from "./direct-correction-policy";
 const canonical = (v: unknown): unknown => Array.isArray(v) ? v.map(canonical) : v && typeof v === "object" && !(v instanceof Date) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([k, value]) => [k, canonical(value)])) : v;
 const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(canonical(v))).digest("hex");
 async function lock(tx: Tx, employeeId: string) {
@@ -29,6 +30,11 @@ async function validate(tx: Tx, source: typeof s.workSessions.$inferSelect, chan
   const eventValues = (values: typeof events) => values.map(e => [e.id, e.eventType, e.occurredAt.toISOString()]);
   if (hash(eventValues(events)) === hash(eventValues(input.events))) throw new AttendanceError(400, "변경된 기록이 없습니다.");
   validateCorrectedEvents(events, source.workDate);
+  await validateSessionOverlap(tx, source, events);
+  return { input, fingerprint: hash({ events: input.events, requests: input.evidence.approvedRequests.map(r => r.id) }) };
+}
+
+async function validateSessionOverlap(tx: Tx, source: { id: string; employeeId: string }, events: ReturnType<typeof replayCorrections>) {
   const others = await tx.select().from(s.workSessions).where(and(eq(s.workSessions.employeeId, source.employeeId), eq(s.workSessions.calculationVersion, 1), sql`${s.workSessions.id} <> ${source.id}`));
   for (const other of others) {
     const otherInput = await loadInput(tx, other, new Date());
@@ -36,7 +42,6 @@ async function validate(tx: Tx, source: typeof s.workSessions.$inferSelect, chan
     const end = otherInput.events.at(-1)?.eventType === "CLOCK_OUT" ? otherInput.events.at(-1)!.occurredAt : new Date();
     if (start && events[0].occurredAt < end && events.at(-1)!.occurredAt > start) throw new AttendanceError(409, "다른 근무 세션과 시간이 겹칩니다.");
   }
-  return { input, fingerprint: hash({ events: input.events, requests: input.evidence.approvedRequests.map(r => r.id) }) };
 }
 export async function submitCorrection(actor: Principal, value: unknown) {
   authorize(actor);
@@ -95,6 +100,112 @@ export async function decideCorrection(actor: Principal, value: unknown) {
     return saved;
   });
 }
+async function directTarget(tx: Tx, actor: Principal, employeeId: string, date: string) {
+  authorize(actor);
+  if (!actor.roles.includes("ADMIN") && !actor.roles.includes("MANAGER")) throw new AccessError(403);
+  if (!employeeId || employeeId.length > 100 || !/^20\d{2}-\d{2}-\d{2}$/.test(date) ||
+    !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date || date > workDate(new Date())) {
+    throw new AttendanceError(400, "직원과 근무일을 확인하세요.");
+  }
+  const [target] = await tx.select({ id: s.employees.id, departmentId: s.employees.departmentId, name: sql<string>`coalesce(${s.employees.name}, ${s.user.name})` }).from(s.employees)
+    .innerJoin(s.user, eq(s.employees.userId, s.user.id)).where(eq(s.employees.id, employeeId));
+  const roles = await tx.select().from(s.employeeRoles).where(inArray(s.employeeRoles.employeeId, [employeeId, actor.employeeId]));
+  const managed = await tx.select().from(s.managedDepartments).where(eq(s.managedDepartments.employeeId, actor.employeeId));
+  const current = { ...actor, roles: roles.filter(r => r.employeeId === actor.employeeId).map(r => r.role), departmentIds: managed.map(d => d.departmentId) };
+  if (!target || !canCorrectDirectly(current, { ...target, roles: roles.filter(r => r.employeeId === employeeId).map(r => r.role) })) throw new AccessError(403);
+  const [source] = await tx.select().from(s.workSessions).where(and(eq(s.workSessions.employeeId, employeeId), eq(s.workSessions.workDate, date), eq(s.workSessions.calculationVersion, 1)));
+  return { target, source, canViewPayroll: current.roles.includes("ADMIN") };
+}
+
+export async function getDirectCorrection(actor: Principal, employeeId: string, date: string) {
+  return getDb().transaction(async tx => {
+    const { target, source } = await directTarget(tx, actor, employeeId, date);
+    const input = source ? await loadInput(tx, source, new Date()) : undefined;
+    const records = (events: Awaited<ReturnType<typeof loadInput>>["events"]) =>
+      events.map(({ id, eventType, occurredAt }) => ({ id, eventType, occurredAt }));
+    return { employeeName: target.name, sessionId: source?.id ?? null, originals: records(input?.evidence.originalEvents ?? []), events: records(input?.events ?? []) };
+  });
+}
+
+export async function changeDirectCorrection(actor: Principal, value: unknown) {
+  const body = value as { employeeId?: unknown; workDate?: unknown; sessionId?: unknown; preview?: unknown; review?: unknown } | null;
+  if (typeof body?.employeeId !== "string" || typeof body.workDate !== "string" || (body.sessionId !== null && typeof body.sessionId !== "string")) throw new AttendanceError(400, "정정 대상을 확인하세요.");
+  authorize(actor);
+  if (!actor.roles.includes("ADMIN") && !actor.roles.includes("MANAGER")) throw new AccessError(403);
+  const employeeId = body.employeeId, date = body.workDate;
+  const parsed = parseCorrection({ ...body, sessionId: body.sessionId ?? "missing" });
+  return getDb().transaction(async tx => {
+    await lock(tx, employeeId);
+    const { source, canViewPayroll } = await directTarget(tx, actor, employeeId, date);
+    const visibleMonths = (months: { month: string; finalized: boolean }[]) => canViewPayroll ? months : months.map(({ month }) => ({ month }));
+    const [existing] = await tx.select().from(s.correctionRequests).where(and(eq(s.correctionRequests.employeeId, employeeId), eq(s.correctionRequests.requestId, parsed.requestId)));
+    if (existing) {
+      if (body.preview === true || existing.approvalPolicy !== directCorrectionPolicy || existing.sessionId !== source?.id || existing.decidedBy !== actor.employeeId ||
+        (body.sessionId !== null && body.sessionId !== existing.sessionId) || existing.reason !== parsed.reason ||
+        hash(existing.changes) !== hash(parsed.changes) || existing.baseFingerprint !== body.review) {
+        throw new AttendanceError(409, "요청 ID가 다른 내용에 사용되었습니다.");
+      }
+      const [audit] = await tx.select().from(s.auditLogs).where(and(eq(s.auditLogs.action, "attendance.direct-correction"), eq(s.auditLogs.targetId, existing.id)));
+      return { saved: true as const, months: visibleMonths((audit?.metadata as { months?: { month: string; finalized: boolean }[] })?.months ?? []) };
+    }
+    if ((source?.id ?? null) !== body.sessionId) throw new AttendanceError(409, "근무 기록이 변경되었습니다. 다시 불러오세요.");
+    if (source) {
+      const [pending] = await tx.select({ id: s.correctionRequests.id }).from(s.correctionRequests)
+        .where(and(eq(s.correctionRequests.sessionId, source.id), inArray(s.correctionRequests.status, ["PENDING", "UNDECIDED"]))).limit(1);
+      if (pending) throw new AttendanceError(409, "처리 대기 중인 직원 정정 신청을 먼저 확인하세요.");
+    }
+    const now = new Date(), id = hash([actor.employeeId, employeeId, parsed.requestId]);
+    const baseline = source ?? { id: randomUUID(), employeeId, workDate: date, clockOutAt: null };
+    const before = await loadInput(tx, baseline, now);
+    if (before.evidence.corrections.length) throw new AttendanceError(409, "이전 방식의 정정 이력이 있는 기록입니다. 재생 근거를 확인하세요.");
+    const after = await loadInput(tx, baseline, now, { id, changes: parsed.changes });
+    const eventValues = (events: typeof before.events) => events.map(e => [e.id, e.eventType, e.occurredAt]);
+    if (hash(eventValues(before.events)) === hash(eventValues(after.events))) throw new AttendanceError(400, "변경된 기록이 없습니다.");
+    validateCorrectedEvents(after.events, date, now);
+    await validateSessionOverlap(tx, baseline, after.events);
+    const policyId = after.days[0]?.policyId;
+    if (!source && !policyId) throw new AttendanceError(409, "근무일에 유효한 정책 배정을 먼저 확인하세요.");
+    const summary = (input: typeof before) => {
+      if (!input.events.length) return null;
+      const c = calculate(input);
+      return { actual: c.actualWorkMinutes, breaks: c.breakMinutes, overtime: c.segments.some(segment => segment.isOvertime === null) ? null : c.segments.reduce((sum, segment) => sum + (segment.isOvertime ? segment.durationMinutes : 0), 0), provisional: c.provisional };
+    };
+    const affectedMonths = (input: typeof before) => {
+      const end = input.events.at(-1);
+      if (!end) return [];
+      const lastDate = workDate(new Date(end.occurredAt.getTime() - (end.eventType === "CLOCK_OUT" ? 1 : 0)));
+      return input.days.filter(day => day.date <= lastDate).map(day => day.date.slice(0, 7));
+    };
+    const monthKeys = [...new Set([...affectedMonths(before), ...affectedMonths(after)])].sort();
+    // Payroll finalization takes SHARE locks on these inputs before locking employee rows.
+    // Fail immediately if those locks are held because we already hold the employee row.
+    if (body.preview !== true) {
+      try {
+        await tx.execute(sql`LOCK TABLE work_sessions, correction_requests IN ROW EXCLUSIVE MODE NOWAIT`);
+      } catch (error) {
+        const databaseError = error as { code?: string; cause?: { code?: string } };
+        if ((databaseError.code ?? databaseError.cause?.code) === "55P03") throw new AttendanceError(409, "근태 또는 정산이 처리 중입니다. 잠시 후 다시 검토하세요.");
+        throw error;
+      }
+    }
+    const periods = await tx.select().from(s.payrollPeriods).where(inArray(s.payrollPeriods.periodStart, monthKeys.map(month => month + "-01")));
+    const months = monthKeys.map(month => ({ month, finalized: periods.some(p => p.periodStart === month + "-01" && p.status === "FINALIZED") }));
+    const review = hash({ employeeId, date, sourceId: source?.id, parsed, originals: before.evidence.originalEvents, requests: before.evidence.approvedRequests, days: after.days, months });
+    if (body.preview === true) return { saved: false as const, review, before: before.events, after: after.events, beforeTotals: summary(before), afterTotals: summary(after), months: visibleMonths(months) };
+    if (body.review !== review) throw new AttendanceError(409, "검토 이후 근무 기록이나 정산 상태가 변경되었습니다. 다시 검토하세요.");
+    if (!source) {
+      await tx.insert(s.workSessions).values({ id: baseline.id, employeeId, workDate: date, calculationVersion: 1, workPolicyId: policyId!, inputSnapshot: { origin: directCorrectionPolicy }, status: "INCOMPLETE" });
+    }
+    const timestamp = await decisionTime(tx, baseline.id);
+    await tx.insert(s.correctionRequests).values({ ...parsed, id, sessionId: baseline.id, employeeId, policyId, approvalPolicy: directCorrectionPolicy, baseFingerprint: review, status: "APPROVED", decidedBy: actor.employeeId, createdAt: timestamp, decidedAt: timestamp, decisionReason: parsed.reason });
+    await tx.insert(s.correctionHistory).values({ id: randomUUID(), requestId: id, actorId: actor.employeeId, action: directCorrectionPolicy, reason: parsed.reason });
+    const recalculation = await recalculateInTransaction(tx, employeeId, { from: date, to: dayAfter(date) });
+    await tx.insert(s.auditLogs).values({ id: randomUUID(), actorId: actor.employeeId, action: "attendance.direct-correction", targetType: "CORRECTION_REQUEST", targetId: id, metadata: { employeeId, workDate: date, sessionId: baseline.id, reason: parsed.reason, before: before.events, after: after.events, recalculation, months } });
+    await notify(tx, employeeId, id, directCorrectionPolicy, "관리자가 근태 기록을 직권 정정했습니다.");
+    return { saved: true as const, months: visibleMonths(months) };
+  });
+}
+
 export async function correctionInbox(actor: Principal, scope: "employee" | "admin" = "employee", selectedSessionId?: string) {
   authorize(actor, scope === "admin" ? "ADMIN" : undefined);
   const db = getDb();

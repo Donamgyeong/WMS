@@ -54,6 +54,40 @@ test("관리자가 부서·직원을 등록하고 근무지와 정책을 편집�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: "test-results/configuration-mobile.png", fullPage: true });
 });
+for (const width of [1440, 1024, 390, 320]) {
+  test(`예약 정책을 같은 버전에 수정한다 (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const start = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+    await login(page);
+    const url = "/api/admin/configuration";
+    const { revision } = await (await page.request.get(url)).json();
+    const scheduled = await page.request.post(url, {
+      headers: { Origin: "http://localhost:3002" },
+      data: { action: "policy.create", name: "기본", effectiveFrom: start, dailyWorkMinutes: 420, revision },
+    });
+    expect(scheduled.ok()).toBe(true);
+    await page.goto("/admin/settings");
+    const policies = page.getByRole("region", { name: "근무 정책", exact: true });
+    const editor = page.getByRole("region", { name: "관리 데이터 편집" });
+    const minutes = editor.getByLabel("일 기본 실근로 (분)", { exact: true });
+    await expect(policies.getByRole("button", { name: /예약 정책 수정$/ })).toHaveCount(1);
+    await policies.getByRole("button", { name: "기본 v2 예약 정책 수정" }).click();
+    await expect(minutes).toHaveValue("420");
+    await minutes.fill("450");
+    await editor.getByRole("button", { name: "변경 저장" }).click();
+    await expect(editor.getByRole("status").filter({ hasText: "예약 정책을 저장했습니다." })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(policies).toContainText("7시간 30분");
+    await policies.getByRole("button", { name: "기본 새 버전 만들기", exact: true }).last().click();
+    await expect(minutes).toHaveValue("480");
+    await page.getByRole("button", { name: "닫기", exact: true }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect((await pool.query("select version, daily_work_minutes from work_policies order by version")).rows).toEqual([
+      { version: 1, daily_work_minutes: 480 }, { version: 2, daily_work_minutes: 450 },
+    ]);
+  });
+}
 test("권한·출처·JSON·충돌을 API에서 차단한다", async ({ page }) => {
   await login(page);
   const url = "/api/admin/configuration";
@@ -358,3 +392,54 @@ test("일괄 정책 배정에서 한 직원의 기간이 겹치면 전체 배정
   expect((await response.json()).error).toContain("manager 직원의 기존 배정과 기간이 겹칩니다");
   expect((await (await page.request.get(url)).json()).assignments).toEqual(before.assignments);
 });
+
+test("관리자는 종료된 근무의 정책 소급 영향을 검토하고 구간만 변경한다",async ({page}) => {
+  await pool.query("insert into work_policies(id,name,version,effective_from) values('retro','소급 정책',1,'2020-01-01')");
+  await pool.query("insert into work_sessions(id,employee_id,work_date,clock_in_at,clock_out_at,calculation_version,work_policy_id,input_snapshot,status) values('source','employee','2024-11-04','2024-11-04T09:00:00+09','2024-11-04T12:00:00+09',1,'standard','{}','UNRESOLVED')");
+  for (const [event,hour] of [["CLOCK_IN","09"],["CLOCK_OUT","12"]]) await pool.query("insert into attendance_events(id,employee_id,work_session_id,event_type,occurred_at,source,verification_status,verification_evidence,request_id) values($1,'employee','source',$1,$2,'PC','ACCEPTED','{}',$1)",[event,`2024-11-04T${hour}:00:00+09`]);
+  await login(page); await page.goto("/admin/settings?employeeId=employee");
+  await page.getByRole("button",{name:"정책 배정",exact:true}).click();
+  const dialog=page.getByRole("dialog");
+  await dialog.getByLabel("배정 정책").selectOption("retro");
+  await dialog.getByLabel("적용 시작일").fill("2024-11-04");
+  await dialog.getByLabel("적용 종료일 (제외)").fill("2024-11-06");
+  await dialog.getByLabel("소급 사유").fill("근무 정책 정정");
+  await dialog.getByRole("button",{name:"소급 영향 확인"}).click();
+  await expect(dialog).toContainText("종료 근무 1일");
+  await dialog.getByRole("button",{name:"소급 적용",exact:true}).click();
+  await expect(dialog.getByRole("status")).toContainText("저장했습니다");
+  expect((await pool.query("select work_policy_id from work_sessions where employee_id='employee' order by calculation_version")).rows).toEqual([{work_policy_id:"standard"},{work_policy_id:"retro"}]);
+});
+
+for (const width of [1440, 1024, 390, 320]) {
+  test(`기존 정책을 수정해 소급 적용한다 (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await pool.query("insert into work_sessions(id,employee_id,work_date,clock_in_at,clock_out_at,calculation_version,work_policy_id,input_snapshot,status) values('source','employee','2024-11-04','2024-11-04T09:00:00+09','2024-11-04T12:00:00+09',1,'standard','{}','UNRESOLVED')");
+    for (const [event, hour] of [["CLOCK_IN", "09"], ["CLOCK_OUT", "12"]]) {
+      await pool.query("insert into attendance_events(id,employee_id,work_session_id,event_type,occurred_at,source,verification_status,verification_evidence,request_id) values($1,'employee','source',$1,$2,'PC','ACCEPTED','{}',$1)", [event, `2024-11-04T${hour}:00:00+09`]);
+    }
+    await login(page);
+    await page.goto("/admin/settings");
+    await page.getByRole("button", { name: "기본 v1 수정 후 소급 적용" }).click();
+    const dialog = page.getByRole("dialog", { name: "정책 수정 후 소급 적용" });
+    const minutes = dialog.getByLabel("일 기본 실근로 (분)", { exact: true });
+    await expect(minutes).toHaveValue("480");
+    await minutes.fill("420");
+    await dialog.getByLabel("적용 시작일").fill("2024-11-04");
+    await dialog.getByLabel("적용 종료일 (제외)").fill("2024-11-06");
+    await dialog.getByLabel("소급 사유").fill("근무 시간 정정");
+    await dialog.getByRole("button", { name: "소급 영향 확인" }).click();
+    await expect(dialog).toContainText("종료 근무 1일");
+    await minutes.fill("430");
+    await expect(dialog.getByRole("button", { name: "소급 적용", exact: true })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "소급 영향 확인" }).click();
+    await dialog.getByRole("button", { name: "소급 적용", exact: true }).click();
+    await expect(dialog.getByRole("status").filter({ hasText: "정책 소급 적용을 저장했습니다" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect((await pool.query("select w.calculation_version, p.daily_work_minutes from work_sessions w join work_policies p on p.id=w.work_policy_id where w.employee_id='employee' order by w.calculation_version")).rows).toEqual([
+      { calculation_version: 1, daily_work_minutes: 480 }, { calculation_version: 2, daily_work_minutes: 430 },
+    ]);
+  });
+}

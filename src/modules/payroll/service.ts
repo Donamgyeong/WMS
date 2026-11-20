@@ -32,7 +32,10 @@ export async function changeCompensation(db: Db, actor: Principal, employeeId: s
   const reason = required(b.reason, "변경 사유");
   const revision = required(b.revision, "조회 버전");
   const hourlyRate = decimal(b.hourlyRate, true);
-  const fixedOvertimeAllowance = kind === "contracts" && b.fixedOvertimeAllowance != null && b.fixedOvertimeAllowance !== "" ? decimal(b.fixedOvertimeAllowance, false) : null;
+  const allowanceInput = b.fixedOvertimeAllowance;
+  const fixedOvertimeAllowance = allowanceInput == null || (typeof allowanceInput === "string" && !allowanceInput.trim())
+    ? "0"
+    : decimal(allowanceInput, false);
   if (kind === "contracts" && ((b.includedOvertimeMinutes !== undefined && b.includedOvertimeMinutes !== 960) || (b.allocationPolicy !== undefined && b.allocationPolicy !== "UNDECIDED") || (b.allowanceComparisonPolicy !== undefined && b.allowanceComparisonPolicy !== "UNDECIDED"))) throw new CompensationError(400, "확정된 포함시간과 미정 정책은 변경할 수 없습니다.");
   return db.transaction(async tx => {
     await tx.select().from(s.employees).where(eq(s.employees.id, employeeId)).for("update");

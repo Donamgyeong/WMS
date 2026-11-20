@@ -18,11 +18,11 @@ it("시급 변경 시 기존 금액과 감사 이력을 보존한다", async () 
   expect(data.contracts.map(r => [r.hourlyRate, r.effectiveTo])).toEqual([["12000.123456789", "2026-12-01"], ["14000", null]]);
   expect((await pool.query("select metadata from payroll.audit_logs where target_id='employee'")).rows).toHaveLength(2);
 });
-it("계약은 960분·미정 정책을 유지하고 NULL과 0을 구분한다", async () => {
+it("고정 연장수당 미입력은 0원으로 저장하고 960분·미정 정책을 유지한다", async () => {
   const first = await save("contracts");
-  await save("contracts", { effectiveFrom: "2026-12-01", fixedOvertimeAllowance: "0" }, first.id);
+  await save("contracts", { effectiveFrom: "2026-12-01", fixedOvertimeAllowance: "" }, first.id);
   const data = await getCompensation(db, admin, "employee");
-  expect(data.contracts.map(c => c.fixedOvertimeAllowance)).toEqual([null, "0"]);
+  expect(data.contracts.map(c => c.fixedOvertimeAllowance)).toEqual(["0", "0"]);
   expect(data.contracts.every(c => c.includedOvertimeMinutes === 960 && c.allocationPolicy === "UNDECIDED")).toBe(true);
   await expect(save("contracts", { includedOvertimeMinutes: 100 })).rejects.toMatchObject({ status: 400 });
 });

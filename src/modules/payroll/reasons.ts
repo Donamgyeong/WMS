@@ -21,6 +21,7 @@ const labels: Record<string, string> = {
   HALF_DAY_OVERTIME: "반차일 연장 기준 또는 휴가 유형을 확인하세요.",
   HALF_DAY_BREAK: "반차 휴게 정책 또는 휴가 유형을 확인하세요.",
   BREAK_REQUIREMENT_UNMET: "기록된 휴게시간이 의무 휴게시간보다 짧습니다.",
+  WORK_REQUIREMENT_UNMET: "기록된 실근로시간이 의무 실근로시간보다 짧습니다.",
   POLICY_BOUNDARY_OR_MISSING: "근로 중 정책 변경 또는 적용 정책 누락을 확인하세요.",
   CORRECTION_REPLAY_PENDING: "승인된 근태 정정의 계산 반영이 필요합니다.",
   CALENDAR_TIMEZONE_UNSUPPORTED: "근무 캘린더의 시간대를 확인하세요.",
@@ -30,3 +31,6 @@ const labels: Record<string, string> = {
   MISSING_CLOCK_IN: "출근 기록을 확인하세요.",
 };
 export const payrollReason = (code: string) => labels[code] ?? "근태 및 정책 입력을 확인해야 합니다.";
+export function payrollWarning(warning: { code: string; workDate: string; actualMinutes: number; requiredMinutes: number }) {
+  return `${warning.workDate} · ${payrollReason(warning.code)} (기록 ${warning.actualMinutes}분 / 기준 ${warning.requiredMinutes}분)`;
+}

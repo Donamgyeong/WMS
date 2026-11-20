@@ -1,5 +1,5 @@
 import { sumAmounts } from "@/modules/settlement/domain";
-import { payrollReason } from "@/modules/payroll/reasons";
+import { payrollReason, payrollWarning } from "@/modules/payroll/reasons";
 import { roleLabel } from "@/modules/identity/role-labels";
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
@@ -13,6 +13,7 @@ import { duration } from "@/modules/dashboard/domain";
 import { adminRoutes, teamRoutes } from "./routes";
 import { ManagementError } from "./management-domain";
 import type { ManagementData, ManagementQuery, ManagementSection, ManagementRow } from "./management-types";
+import { canCorrectDirectly, directCorrectionPolicy } from "@/modules/attendance/direct-correction-policy";
 const value = (v: unknown) => v === null || v === undefined ? "미확정" : typeof v === "object" ? JSON.stringify(v) : String(v);
 const at = (v: Date | null) => v ? v.toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "—";
 const effective = (v: { effectiveFrom: string; effectiveTo: string | null }) => `${v.effectiveFrom}~${v.effectiveTo ?? "종료 없음"} (종료일 제외)`;
@@ -38,6 +39,7 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
   const sections: ManagementSection[] = [];
   const add = (title: string, columns: string[], rows: ManagementRow[]) => sections.push({ title, columns, rows });
   const unavailable: string[] = [];
+  let correctionTarget: ManagementData["correctionTarget"];
 
   if (["team-attendance", "team-detail", "admin-attendance"].includes(key)) {
     const records: ManagementRow[] = [], daily: ManagementRow[] = [], segments: ManagementRow[] = [];
@@ -49,20 +51,32 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
         records.push(row(session.id, [names.get(person.id), session.workDate, minutes(c.actualWorkMinutes), minutes(c.breakMinutes), c.state, c.provisional ? "잠정" : "종료", `v${session.calculationVersion}`, c.unresolvedReasons.join(", ") || "—"], extra));
         c.segments.forEach((segment, i) => segments.push(row(`${session.id}-${i}`, [names.get(person.id), session.workDate, at(segment.startedAt), at(segment.endedAt), minutes(segment.durationMinutes), value(segment.isOvertime), value(segment.isNight), value(segment.isHolidayWork), segment.unresolvedReasons.join(", ") || "—"], extra)));
       }
-      if (query.employeeId) report.daily.forEach(d => daily.push(row(`${person.id}-${d.key}`, [names.get(person.id), d.key, minutes(d.actualWorkMinutes), minutes(d.overtimeMinutes), minutes(d.nightMinutes), minutes(d.holidayMinutes)], { employeeId: person.id, workDate: d.key, dailyMinutes: [d.actualWorkMinutes, d.overtimeMinutes, d.nightMinutes, d.holidayMinutes] })));
+      const provisionalIds = new Set(report.sessions.filter(session => session.calculation.provisional).map(session => session.id));
+      if (query.employeeId) report.daily.forEach(d => daily.push(row(`${person.id}-${d.key}`, [names.get(person.id), d.key, minutes(d.actualWorkMinutes), minutes(d.overtimeMinutes), minutes(d.nightMinutes), minutes(d.holidayMinutes)], { employeeId: person.id, workDate: d.key, provisional: d.sessionIds.some(id => provisionalIds.has(id)), dailyMinutes: [d.actualWorkMinutes, d.overtimeMinutes, d.nightMinutes, d.holidayMinutes] })));
     }
     add("근무일별 기록", ["직원·부서", "근무일", "실근로", "휴게", "상태", "계산 상태", "계산 버전", "미확정 사유"], records);
     if (key !== "team-detail" && query.employeeId) add("일별 집계", ["직원·부서", "근무일", "실근로", "연장", "야간", "휴일"], daily);
     if (query.employeeId && query.workDate) {
       const sessions = await db.select().from(s.workSessions).where(and(eq(s.workSessions.employeeId, query.employeeId), eq(s.workSessions.workDate, query.workDate))).orderBy(asc(s.workSessions.calculationVersion));
       const source = sessions.find(v => v.calculationVersion === 1);
+      const employee = selected[0];
+      if (employee && query.workDate <= new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" })) {
+        const roles = await db.select().from(s.employeeRoles).where(eq(s.employeeRoles.employeeId, employee.id));
+        if (canCorrectDirectly(principal, { ...employee, roles: roles.map(role => role.role) })) {
+          correctionTarget = { hasSession: !!source };
+        }
+      }
       const events = await db.select({ id: s.attendanceEvents.id, eventType: s.attendanceEvents.eventType, occurredAt: s.attendanceEvents.occurredAt, recordedAt: s.attendanceEvents.recordedAt, source: s.attendanceEvents.source, verificationStatus: s.attendanceEvents.verificationStatus, workplace: s.workplaces.name }).from(s.attendanceEvents).leftJoin(s.workplaces, eq(s.workplaces.id, s.attendanceEvents.workplaceId)).where(and(eq(s.attendanceEvents.employeeId, query.employeeId), or(source ? eq(s.attendanceEvents.workSessionId, source.id) : sql`false`, and(isNull(s.attendanceEvents.workSessionId), sql`${s.attendanceEvents.occurredAt} >= ${midnight(query.workDate)} and ${s.attendanceEvents.occurredAt} < ${midnight(dayAfter(query.workDate))}`)))).orderBy(asc(s.attendanceEvents.occurredAt), asc(s.attendanceEvents.recordedAt));
       add("원본 이벤트", ["발생 시각", "기록 시각", "이벤트", "출처", "근무지", "검증"], events.map(e => row(e.id, [at(e.occurredAt), at(e.recordedAt), e.eventType, e.source, e.workplace ?? "—", e.verificationStatus])));
       const eventIds = events.map(e => e.id);
       const corrections = eventIds.length ? await db.select().from(s.attendanceCorrections).where(and(eq(s.attendanceCorrections.employeeId, query.employeeId), inArray(s.attendanceCorrections.eventId, eventIds))).orderBy(asc(s.attendanceCorrections.createdAt)) : [];
       add("정정 이력", ["원본 이벤트 ID", "요청 변경", "사유", "상태", "승인자", "기록 시각"], corrections.map(c => row(c.id, [c.eventId, c.requestedChange, c.reason, c.status, c.approvedBy ? names.get(c.approvedBy) ?? "처리자 이름 미확인" : "—", at(c.createdAt)])));
       const requests = source ? await db.select().from(s.correctionRequests).where(eq(s.correctionRequests.sessionId, source.id)).orderBy(asc(s.correctionRequests.createdAt)) : [];
-      if (requests.length) add("정정 신청·처리", ["변경 내용", "신청 사유", "상태", "처리자", "처리 사유", "처리 시각"], requests.map(r => row(r.id, [r.changes, r.reason, r.status, r.decidedBy ? names.get(r.decidedBy) ?? "처리자 이름 미확인" : "—", r.decisionReason ?? "—", at(r.decidedAt)])));
+      if (requests.length) {
+        const processors = [...new Set(requests.flatMap(request => request.decidedBy ? [request.decidedBy] : []))];
+        const handlers = processors.length ? await db.select({ id: s.employees.id, name: sql<string>`coalesce(${s.employees.name}, ${s.user.name})` }).from(s.employees).innerJoin(s.user, eq(s.employees.userId, s.user.id)).where(inArray(s.employees.id, processors)) : [];
+        add("정정 신청·처리", ["처리 구분", "변경 내용", "사유", "상태", "처리자", "처리 사유", "처리 시각"], requests.map(r => row(r.id, [r.approvalPolicy === directCorrectionPolicy ? "직권 정정" : "직원 신청", r.changes, r.reason, r.status, handlers.find(handler => handler.id === r.decidedBy)?.name ?? "—", r.decisionReason ?? "—", at(r.decidedAt)])));
+      }
       add("계산 버전 이력", ["버전", "출근", "퇴근", "실근로", "휴게", "상태", "정책 ID"], sessions.map(c => row(c.id, [c.calculationVersion, at(c.clockInAt), at(c.clockOutAt), minutes(c.actualWorkMinutes), minutes(c.breakMinutes), c.status, c.workPolicyId])));
       add("근로 구간", ["직원·부서", "근무일", "시작", "종료", "실근로", "연장", "야간", "휴일", "미확정 사유"], segments);
       const policies = sessions.length ? await db.select().from(s.workPolicies).where(inArray(s.workPolicies.id, [...new Set(sessions.map(c => c.workPolicyId))])) : [];
@@ -84,16 +98,17 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     unavailable.push("과거 소속 이력 관리·과거 부서 기준 조회", "직원·부서 영구 삭제");
   } else if (key === "admin-settings") {
     const [policies, places, networks, assignments] = await Promise.all([db.select().from(s.workPolicies).orderBy(asc(s.workPolicies.name), desc(s.workPolicies.version)), db.select().from(s.workplaces), db.select().from(s.workplaceIpRanges), db.select().from(s.employeePolicyAssignments).where(employeeScope(s.employeePolicyAssignments.employeeId)).orderBy(asc(s.employeePolicyAssignments.effectiveFrom))]);
-    add("근무 정책", ["정책", "버전", "기간", "자율 출근", "의무 실근로", "휴게", "반차 실근로", "반차 휴게", "기본/연장/야간 연장 배율", "휴일 배율", "미정 정책", "등록 정책 설정"], policies.map(p => row(p.id, [p.name, p.version, effective(p), `${p.clockInFrom}~${p.clockInTo}`, minutes(p.dailyWorkMinutes), minutes(p.breakMinutes), minutes(p.halfDayWorkMinutes), minutes(p.halfDayBreakMinutes), `${p.regularMultiplier}/${p.overtimeMultiplier}/${p.nightOvertimeMultiplier}`, p.holidayMultiplier, p.unresolvedPolicies, p.settings])));
+    const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
+    add("근무 정책", ["정책", "버전", "기간", "자율 출근", "의무 실근로", "휴게", "반차 실근로", "반차 휴게", "기본/연장/야간 연장 배율", "휴일 배율", "미정 정책", "등록 정책 설정"], policies.map(p => row(p.id, [p.name, p.version, effective(p), `${p.clockInFrom}~${p.clockInTo}`, minutes(p.dailyWorkMinutes), minutes(p.breakMinutes), minutes(p.halfDayWorkMinutes), minutes(p.halfDayBreakMinutes), `${p.regularMultiplier}/${p.overtimeMultiplier}/${p.nightOvertimeMultiplier}`, p.holidayMultiplier, p.unresolvedPolicies, p.settings], { editablePolicy: p.effectiveFrom > today })));
     add("근무지·접속 검증", ["근무지", "GPS 위도", "GPS 경도", "등록 반경(m)", "허용 CIDR"], places.map(p => row(p.id, [p.name, p.latitude, p.longitude, p.gpsRadiusMeters, networks.filter(n => n.workplaceId === p.id).map(n => n.ipNetwork).join(", ") || "등록 없음"])));
     add("정책 적용 이력", ["직원·부서", "정책", "버전", "유효 기간"], assignments.map(a => {
       const policy = policies.find(p => p.id === a.workPolicyId);
       return row(a.id, [names.get(a.employeeId), policy?.name, policy?.version, effective(a)], { employeeId: a.employeeId });
     }));
-    unavailable.push("정책 소급 변경·자동 재계산", "근무지 삭제·사용 중지");
+    unavailable.push("근무지 삭제·사용 중지");
   } else if (key === "admin-contracts") {
     const contracts = await db.select().from(s.compensationContracts).where(employeeScope(s.compensationContracts.employeeId)).orderBy(desc(s.compensationContracts.effectiveFrom));
-    add("계약 이력", ["직원·부서", "계약 시급", "유효 기간", "포괄 포함시간", "고정 연장수당", "배정·차감 정책", "법정수당 비교 정책"], contracts.map(c => row(c.id, [names.get(c.employeeId), money(c.hourlyRate), effective(c), minutes(c.includedOvertimeMinutes), money(c.fixedOvertimeAllowance), c.allocationPolicy, c.allowanceComparisonPolicy], { employeeId: c.employeeId })));
+    add("계약 이력", ["직원·부서", "계약 시급", "유효 기간", "포괄 포함시간", "고정 연장수당", "배정·차감 정책", "법정수당 비교 정책"], contracts.map(c => row(c.id, [names.get(c.employeeId), money(c.hourlyRate), effective(c), minutes(c.includedOvertimeMinutes), money(c.fixedOvertimeAllowance ?? "0"), c.allocationPolicy, c.allowanceComparisonPolicy], { employeeId: c.employeeId })));
     add("기준일 계약 상태", ["직원·부서", "계약"], selected.map(p => {
       const current = contracts.find(c => c.employeeId === p.id && c.effectiveFrom <= query.from && (!c.effectiveTo || c.effectiveTo > query.from));
       return row(p.id, [names.get(p.id), !current ? "기준일 유효 계약 없음" : current.hourlyRate === null ? "계약 시급 미확정" : "기준일 유효"], { employeeId: p.id });
@@ -105,9 +120,10 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     const calculations = await db.select().from(s.payrollCalculations).where(and(employeeScope(s.payrollCalculations.employeeId), periodIds.length ? inArray(s.payrollCalculations.payrollPeriodId, periodIds) : sql`false`)).orderBy(desc(s.payrollCalculations.calculationVersion));
     const latest = new Map<string, typeof calculations[number]>();
     calculations.forEach(c => { const k = `${c.payrollPeriodId}:${c.employeeId}`; if (!latest.has(k)) latest.set(k, c); });
-    const calculationRow = (c: typeof calculations[number]) => row(c.id, [names.get(c.employeeId), periods.find(p => p.id === c.payrollPeriodId)?.periodStart, c.status, c.calculationVersion, minutes(c.overtimeMinutes), minutes(c.includedOvertimeMinutes), minutes(c.payableOvertimeMinutes), money(c.additionalOvertimePay), money(c.totalCalculatedPay), c.unresolvedReasons.map(payrollReason)], { employeeId: c.employeeId, calculationId: c.id, allocation: { actual: numericMinutes(c.overtimeMinutes), included: numericMinutes(c.includedOvertimeMinutes), payable: numericMinutes(c.payableOvertimeMinutes) } });
+    const calculationWarnings = (c: typeof calculations[number]) => ((c.inputSnapshot as { result?: { warnings?: { code: string; workDate: string; actualMinutes: number; requiredMinutes: number }[] } }).result?.warnings ?? []).map(payrollWarning).join(" · ") || "—";
+    const calculationRow = (c: typeof calculations[number]) => row(c.id, [names.get(c.employeeId), periods.find(p => p.id === c.payrollPeriodId)?.periodStart, c.status, c.calculationVersion, minutes(c.overtimeMinutes), minutes(c.includedOvertimeMinutes), minutes(c.payableOvertimeMinutes), money(c.additionalOvertimePay), money(c.totalCalculatedPay), c.unresolvedReasons.map(payrollReason), calculationWarnings(c)], { employeeId: c.employeeId, calculationId: c.id, allocationReasons: c.unresolvedReasons.map(payrollReason), allocation: { actual: numericMinutes(c.overtimeMinutes), included: numericMinutes(c.includedOvertimeMinutes), payable: numericMinutes(c.payableOvertimeMinutes) } });
     add("정산 기간", ["시작일", "종료일(제외)", "상태", "확정 시각"], periods.map(p => row(p.id, [p.periodStart, p.periodEnd, p.status, at(p.finalizedAt)])));
-    const columns = ["직원·부서", "기간 시작", "상태", "버전", "실제 연장", "포괄 포함", "추가 대상", "추가 지급액", "세전 근로 산정액 (고정수당 포함)", "미확정 사유"];
+    const columns = ["직원·부서", "기간 시작", "상태", "버전", "실제 연장", "포괄 포함", "추가 대상", "추가 지급액", "세전 근로 산정액 (고정수당 포함)", "미확정 사유", "근무·휴게 경고"];
     add("정산 목록 · 직원별 최신 버전", columns, [...latest.values()].map(calculationRow));
     if (query.calculationId) {
       const c = calculations.find(v => v.id === query.calculationId);
@@ -124,5 +140,5 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     }
     unavailable.push("요약 Excel·상세 구간 Excel 내보내기", "관리자 상세 접근·Excel 감사 로그 기록 및 조회 UI");
   }
-  return { asOf: new Date().toISOString(), from: query.from, to: query.to, employees: people.map(({ id, name, departmentId, department }) => ({ id, name, departmentId, department })), departments: departmentList, sections, unavailable };
+  return { asOf: new Date().toISOString(), from: query.from, to: query.to, employees: people.map(({ id, name, departmentId, department }) => ({ id, name, departmentId, department })), departments: departmentList, correctionTarget, sections, unavailable };
 }

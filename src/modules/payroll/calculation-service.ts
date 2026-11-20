@@ -37,14 +37,17 @@ export async function evaluatePayroll(tx: Parameters<Parameters<Db["transaction"
   const sources = await tx.select().from(s.workSessions).where(and(eq(s.workSessions.employeeId, employeeId), eq(s.workSessions.calculationVersion, 1), settings.monthAttribution === "WORK_DATE" ? sql`${s.workSessions.workDate} >= ${from}::date AND ${s.workSessions.workDate} < ${to}::date` : sql`(select latest.clock_in_at from work_sessions latest where latest.employee_id = ${s.workSessions.employeeId} and latest.work_date = ${s.workSessions.workDate} order by latest.calculation_version desc limit 1) < ${midnight(to)} AND coalesce((select latest.clock_out_at from work_sessions latest where latest.employee_id = ${s.workSessions.employeeId} and latest.work_date = ${s.workSessions.workDate} order by latest.calculation_version desc limit 1), now()) > ${midnight(from)}`)).orderBy(asc(s.workSessions.clockInAt));
   const segments: WageSegment[] = [];
   const sourceSnapshots = [];
+  const warnings: NonNullable<import("./engine").WageInput["warnings"]> = [];
   for (const source of sources) {
     const input = await loadInput(tx, source, source.clockOutAt ?? new Date());
     if ((!source.clockOutAt && !input.evidence.approvedRequests.length) || input.events.at(-1)?.eventType !== "CLOCK_OUT") throw new CompensationError(409, "정산 범위에 미종료 근무가 있습니다. 퇴근 기록을 먼저 확인하세요.");
     const calculation = calculate(input);
     sourceSnapshots.push({ source, input, calculation });
     if (input.evidence.corrections.length) reasons.add("CORRECTION_REPLAY_PENDING");
-    // Empty sessions and unmet break requirements also block settlement.
-    calculation.unresolvedReasons.forEach(r => reasons.add(r));
+    // Attendance compliance warnings remain visible without suppressing wages for recorded work.
+    if (calculation.unresolvedReasons.includes("BREAK_REQUIREMENT_UNMET") && calculation.requiredBreakMinutes !== null) warnings.push({ code: "BREAK_REQUIREMENT_UNMET", workDate: source.workDate, actualMinutes: calculation.breakMinutes, requiredMinutes: calculation.requiredBreakMinutes });
+    if (calculation.requiredWorkMinutes !== null && calculation.actualWorkMinutes < calculation.requiredWorkMinutes) warnings.push({ code: "WORK_REQUIREMENT_UNMET", workDate: source.workDate, actualMinutes: calculation.actualWorkMinutes, requiredMinutes: calculation.requiredWorkMinutes });
+    calculation.unresolvedReasons.filter(r => r !== "BREAK_REQUIREMENT_UNMET").forEach(r => reasons.add(r));
     for (const segment of calculation.segments) {
       const start = settings.monthAttribution === "WORK_DATE" ? segment.startedAt : new Date(Math.max(segment.startedAt.getTime(), midnight(from).getTime()));
       const end = settings.monthAttribution === "WORK_DATE" ? segment.endedAt : new Date(Math.min(segment.endedAt.getTime(), midnight(to).getTime()));
@@ -56,15 +59,21 @@ export async function evaluatePayroll(tx: Parameters<Parameters<Db["transaction"
     }
   }
   if (!sources.length) reasons.add("NO_WORK_RECORDS");
-  const basis = { engineVersion: PAYROLL_ENGINE_VERSION, employeeId, from, to, settings, contracts, assignments, sources: sourceSnapshots };
+  const fixedAllowance = contract ? contract.fixedOvertimeAllowance ?? "0" : null;
+  // Include the interpreted value for legacy blanks so an old calculation with a missing allowance cannot replay.
+  const allowanceDefault = contract?.fixedOvertimeAllowance === null ? { fixedAllowance } : {};
+  // A new fingerprint prevents replaying older unresolved payroll saved under the break-blocking rule.
+  const basis = { engineVersion: PAYROLL_ENGINE_VERSION, settlementWarningPolicyVersion: 1, employeeId, from, to, settings, contracts, assignments, sources: sourceSnapshots, ...allowanceDefault };
   const fingerprint = createHash("sha256").update(JSON.stringify(basis)).digest("hex");
-  const result = calculatePayroll({ segments, settings, includedMinutes: contract?.includedOvertimeMinutes ?? 960, fixedAllowance: contract?.fixedOvertimeAllowance ?? null, unresolvedReasons: [...reasons] });
+  const result = calculatePayroll({ segments, settings, includedMinutes: contract?.includedOvertimeMinutes ?? 960, fixedAllowance, unresolvedReasons: [...reasons], warnings });
   return { basis, fingerprint, result, contract };
 }
 export async function runPayroll(db: Db, actor: Principal, employeeId: string, month: unknown) {
   authorize(actor, "ADMIN");
-  const { from, to } = monthRange(month);
-  return db.transaction(async tx => {
+  return db.transaction(tx => calculateEmployee(tx, actor, employeeId, month));
+}
+export async function calculateEmployee(tx: import("@/modules/worktime/repository").Tx, actor: Principal, employeeId: string, month: unknown) {
+    const { from, to } = monthRange(month);
     // All employees in one month share a period. Serialize creation before taking employee locks.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'payroll:' + from}))`);
     await lockPayrollInputs(tx);
@@ -82,7 +91,6 @@ export async function runPayroll(db: Db, actor: Principal, employeeId: string, m
     if (result.lines.length) await tx.insert(s.payrollLineItems).values(result.lines.map(line => ({ id: randomUUID(), payrollCalculationId: id, workSegmentId: null, durationMinutes: line.durationMinutes, hourlyRate: line.hourlyRate, multiplier: line.multiplier, grossAmount: line.grossAmount, includedMinutes: line.includedMinutes, payableMinutes: line.payableMinutes, additionalAmount: line.additionalAmount, basisSnapshot: line })));
     await tx.insert(s.auditLogs).values({ id: randomUUID(), actorId: actor.employeeId, action: "payroll.calculate", targetType: "PAYROLL_CALCULATION", targetId: id, metadata: { fingerprint, previousId: previous?.id ?? null, status: result.status } });
     return { calculation: saved, result, replayed: false };
-  });
 }
 export async function readPayroll(db: Db, actor: Principal, employeeId: string, month: unknown) {
   authorize(actor, "ADMIN");

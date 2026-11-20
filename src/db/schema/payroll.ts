@@ -41,3 +41,9 @@ export const auditLogs = payroll.table("audit_logs",{id:id(),actorId:text("actor
 export const compensationMigrationArchives = payroll.table("compensation_migration_archives", {
   id: id(), snapshot: jsonb("snapshot").notNull(), createdAt: instant("created_at").notNull().defaultNow(),
 });
+
+export const payrollBatchItems = payroll.table("batch_items", {
+  id: id(), month: text("month").notNull(), employeeId: employeeId(),
+  actorId: text("actor_id").notNull().references(() => employees.id),
+  status: text("status").notNull(), detail: text("detail").notNull(),
+}, t => [unique("batch_month_employee").on(t.month, t.employeeId)]);

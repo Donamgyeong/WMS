@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { duration } from "@/modules/dashboard/domain";
 import type { Overview } from "./dashboard-types";
@@ -12,16 +12,20 @@ export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
   const [search, setSearch] = useState("");
   const [department, setDepartment] = useState("");
   const [busy, setBusy] = useState(false);
+  const [week, setWeek] = useState("");
+  const latest = useRef(0);
   const refresh = useCallback(async () => {
+    const version = ++latest.current;
     setBusy(true);
     try {
-      const response = await fetch(`/api/${area}/dashboard`, { cache: "no-store" });
+      const response = await fetch(`/api/${area}/dashboard${week ? `?week=${week}` : ""}`, { cache: "no-store" });
       const value = await response.json();
       if (!response.ok) throw new Error(value.error);
+      if (version !== latest.current) return;
       setData(value); setError("");
-    } catch (e) { setError(e instanceof Error ? e.message : "현황 조회에 실패했습니다."); }
-    finally { setBusy(false); }
-  }, [area]);
+    } catch (e) { if (version === latest.current) setError(e instanceof Error ? e.message : "현황 조회에 실패했습니다."); }
+    finally { if (version === latest.current) setBusy(false); }
+  }, [area, week]);
   useEffect(() => {
     const first = setTimeout(() => void refresh(), 0);
     const interval = setInterval(() => void refresh(), 30000);
@@ -30,7 +34,8 @@ export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
   const [stateFilter, setStateFilter] = useState("");
   const [draftDepartment, setDraftDepartment] = useState("");
   const rows = data?.employees.filter(e => !department || (e.departmentId ?? "unassigned") === department) ?? [];
-  const visible = rows.filter(e => e.name.toLowerCase().includes(search.trim().toLowerCase()) && (!stateFilter || e.state === stateFilter));
+  const currentWeek = !!data && data.from <= data.today && data.today <= data.to;
+  const visible = rows.filter(e => e.name.toLowerCase().includes(search.trim().toLowerCase()) && (!currentWeek || !stateFilter || e.state === stateFilter));
   const missing = rows.flatMap(e => e.missingDates.map(date => ({ id: `${e.id}-${date}`, name: e.name, employeeId: e.id, date })));
   return <div className="ws-live">
     <p className="ws-live-eyebrow">{area === "admin" ? "ADMIN" : "TEAM"} WORKSPACE</p>
@@ -48,21 +53,34 @@ export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
         {[["재직 직원", rows.length], ["근무 중", rows.filter(e => e.state === "WORKING").length], ["휴게 중", rows.filter(e => e.state === "ON_BREAK").length], ["승인 휴가·반차", rows.filter(e => e.onLeave).length], ["미종료 기록", missing.length]].map(([label, count]) => <section key={label} className="ws-live-card"><h2>{label}</h2><strong>{count}{label === "미종료 기록" ? "건" : "명"}</strong></section>)}
       </div>
       <section className="ws-live-card" aria-label="미종료 근무 확인"><h2>미종료 근무 확인</h2>{missing.length ? <ul>{missing.map(m => <li key={m.id}><Link href={`/${area}/attendance?employeeId=${encodeURIComponent(m.employeeId)}&workDate=${m.date}`}>{m.name} · {m.date} 출근 후 미종료 · 기록 확인 →</Link></li>)}</ul> : <p>이전 근무일의 미종료 기록이 없습니다.</p>}</section>
-      {area === "admin" && <section className="ws-live-card" aria-label="부서별 오늘 현황"><h2>부서별 오늘 현황</h2>{[...new Set(rows.map(e => e.departmentId ?? "unassigned"))].map(id => {
-        const members = rows.filter(e => (e.departmentId ?? "unassigned") === id);
-        return <div key={id}><strong>{members[0].department} · {members.length}명</strong>
-          <div className="ws-time-track" aria-hidden="true">{Object.keys(states).map((state, index) => <i key={state} style={{ width: `${members.filter(e => e.state === state).length / members.length * 100}%`, background: ["#a2aab8","#465f92","#be8643","#39827a"][index] }} />)}</div>
-          <div className="ws-inline-actions">{Object.entries(states).map(([state, label]) => <button key={state} className="ws-secondary" onClick={() => { setDepartment(id); setDraftDepartment(id); setSearch(""); setStateFilter(state); document.getElementById("employee-list")?.focus(); }}>{label} {members.filter(e => e.state === state).length}명</button>)}</div>
-          <p>승인 휴가·반차 {members.filter(e => e.onLeave).length}명</p></div>;
-      })}{!rows.length && <p>조회 결과가 없습니다.</p>}</section>}
-      <section className="ws-live-card"><h2>직원별 주간 실근로</h2><p>{data.from} ~ {data.to} · 실제 시각 기준 · 점선은 52시간 · 직원 선택 시 같은 주의 출근일 기준 기록으로 이동합니다.</p>
+      {area === "admin" && <section className="ws-live-card" aria-label="부서별 오늘 현황"><h2>부서별 오늘 현황</h2>{rows.length ? <div className="ws-live-table ws-management-table"><table>
+        <thead><tr><th scope="col">부서</th><th scope="col">재직</th>{Object.entries(states).map(([state, label]) => <th key={state} scope="col">{label}</th>)}<th scope="col">승인 휴가·반차</th></tr></thead>
+        <tbody>{[...new Set(rows.map(e => e.departmentId ?? "unassigned"))].map(id => {
+          const members = rows.filter(e => (e.departmentId ?? "unassigned") === id);
+          return <tr key={id}><th scope="row">{members[0].department}</th><td data-label="재직">{members.length}명</td>
+            {Object.entries(states).map(([state, label]) => {
+              const count = members.filter(e => e.state === state).length;
+              return <td key={state} data-label={label}><button className="ws-secondary" aria-label={`${members[0].department} ${label} ${count}명`} onClick={() => {
+                setWeek(""); setDepartment(id); setDraftDepartment(id); setSearch(""); setStateFilter(state); document.getElementById("employee-list")?.focus();
+              }}>{count}명</button></td>;
+            })}
+            <td data-label="승인 휴가·반차">{members.filter(e => e.onLeave).length}명</td>
+          </tr>;
+        })}</tbody></table></div> : <p>조회 결과가 없습니다.</p>}</section>}
+      <nav className="ws-inline-actions" aria-label="조회 주 이동">
+        <button type="button" disabled={busy} onClick={() => setWeek(new Date(Date.parse(data.from) - 7 * 86400000).toISOString().slice(0, 10))}>이전 주</button>
+        <strong aria-live="polite">{data.from} ~ {data.to}</strong>
+        <button type="button" disabled={busy} onClick={() => setWeek(nextDate(data.to))}>다음 주</button>
+        <button type="button" disabled={busy || !week} onClick={() => setWeek("")}>이번 주</button>
+      </nav>
+      <section className="ws-live-card"><h2>직원별 주간 실근로</h2><p>{data.from} ~ {data.to} · 실제 시각 기준 · 점선은 주 52시간 기준 · 직원 선택 시 같은 주의 출근일 기준 기록으로 이동합니다.</p>
         <TimeBars reference={3120} rows={[...rows].sort((a,b) => b.weekMinutes - a.weekMinutes).map(e => ({ id: e.id, label: e.name, minutes: e.weekMinutes, provisional: e.provisional, href: `/${area}/attendance?${new URLSearchParams({ employeeId: e.id, from: data.from, to: nextDate(data.to) })}` }))} />
       </section>
       <section className="ws-live-card" aria-label="직원별 근무 현황"><h2 id="employee-list" tabIndex={-1}>{area === "admin" ? "전체 직원 근무 현황" : "부서원 근무 현황"}</h2>
         <p>서울 시간 · 월~일 {data.from}~{data.to} · 휴게를 제외한 실제 시각 기준</p>
               <label>이름 검색<input type="search" aria-label="이름 검색" placeholder="이름 검색" value={search} onChange={e => setSearch(e.target.value)} /></label>
-<label>목록 상태<select value={stateFilter} onChange={e => setStateFilter(e.target.value)}><option value="">상태 전체</option>{Object.entries(states).map(([v,label]) => <option key={v} value={v}>{label}</option>)}</select></label>
-        <div className="ws-live-table ws-management-table ws-overview-list"><table><thead><tr><th>직원</th><th>부서</th><th>현재 상태</th><th>오늘 실근로</th><th>이번 주 실근로</th><th>확인 사항</th></tr></thead><tbody>{visible.map(e => <tr key={e.id}><th scope="row"><Link href={`/${area}/attendance?employeeId=${encodeURIComponent(e.id)}&workDate=${data.today}`}>{e.name} →</Link></th><td data-label="부서">{e.department}</td><td data-label="현재 상태">{states[e.state]}{e.onLeave && " · 승인 휴가·반차"}</td><td data-label="오늘 실근로">{duration(e.todayMinutes)}</td><td data-label="이번 주 실근로">{duration(e.weekMinutes)}{e.provisional && " (잠정)"}</td><td data-label="확인 사항">{e.missingDates.length ? `미종료 ${e.missingDates.length}건 · ` : ""}{e.unresolved ? "계산 미확정 항목 있음" : "—"}{e.weekMinutes > 3120 && " · 표시 범위 내 52시간 초과"}</td></tr>)}</tbody></table></div>
+{currentWeek && <label>목록 상태<select value={stateFilter} onChange={e => setStateFilter(e.target.value)}><option value="">상태 전체</option>{Object.entries(states).map(([v,label]) => <option key={v} value={v}>{label}</option>)}</select></label>}
+        <div className="ws-live-table ws-management-table ws-overview-list"><table><thead><tr><th>직원</th><th>부서</th>{currentWeek && <><th>현재 상태</th><th>오늘 실근로</th></>}<th>조회 주 실근로</th><th>확인 사항</th></tr></thead><tbody>{visible.map(e => <tr key={e.id}><th scope="row"><Link href={`/${area}/attendance?employeeId=${encodeURIComponent(e.id)}&from=${data.from}&to=${nextDate(data.to)}${currentWeek ? `&workDate=${data.today}` : ""}`}>{e.name} →</Link></th><td data-label="부서">{e.department}</td>{currentWeek && <><td data-label="현재 상태">{states[e.state]}{e.onLeave && " · 승인 휴가·반차"}</td><td data-label="오늘 실근로">{duration(e.todayMinutes)}</td></>}<td data-label="조회 주 실근로">{duration(e.weekMinutes)}{e.provisional && " (잠정)"}</td><td data-label="확인 사항">{currentWeek && e.missingDates.length ? `미종료 ${e.missingDates.length}건 · ` : ""}{e.unresolved ? "계산 미확정 항목 있음" : "—"}{e.weekMinutes > 3120 && " · 표시 범위 내 52시간 초과"}</td></tr>)}</tbody></table></div>
         {!visible.length && <p role="status">조회 결과가 없습니다.</p>}
         <p>월~일은 화면 조회 범위입니다. 주 시작일·경보 정책은 미정이며 진행 중 근무는 잠정 집계합니다.</p>
       </section>

@@ -5,6 +5,8 @@ import { defaultSettings } from "../src/modules/policy/settings";
 export const payrollSettings = { ...defaultSettings, allocation: "CHRONOLOGICAL", allowanceComparison: "ENSURE_STATUTORY", rounding: "HALF_UP", monthAttribution: "WORK_DATE", nightEndHour: 6, nonOvertimeNight: "BASE_ONLY", overtimeApproval: "NOT_REQUIRED" };
 export async function seedPayroll(pool: Pool) {
   await seed(pool); await seedAttendance(pool); await pool.query("TRUNCATE payroll.payroll_periods CASCADE");
+  // Only employee was employed during the November 2026 settlement fixture.
+  await pool.query("UPDATE employees SET hired_at=CASE WHEN id='employee' THEN DATE '2020-01-01' ELSE DATE '2026-12-01' END");
   await pool.query("UPDATE work_policies SET settings=$1::jsonb WHERE id='standard'", [JSON.stringify(payrollSettings)]);
   await pool.query("INSERT INTO payroll.compensation_contracts(id,employee_id,effective_from,hourly_rate,fixed_overtime_allowance) VALUES('contract','employee','2020-01-01',10000,10000)");
   await addPayrollSource(pool);

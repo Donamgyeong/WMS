@@ -1,4 +1,4 @@
-import { replayCorrections } from "@/modules/attendance/correction-domain";
+import { replayCorrections, type CorrectionChange } from "@/modules/attendance/correction-domain";
 import { correctionRequests } from "@/db/schema";
 import { parseSettings } from "@/modules/policy/settings";
 import "server-only";
@@ -9,7 +9,7 @@ import { dayAfter, midnight, type DayContext } from "./engine";
 import { COMMON_CALENDAR_ID, commonDay } from "@/modules/calendar/common";
 export type Db = ReturnType<typeof getDb>;
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-export async function loadInput(tx: Tx, source: typeof workSessions.$inferSelect, asOf: Date) {
+export async function loadInput(tx: Tx, source: Pick<typeof workSessions.$inferSelect, "id" | "employeeId" | "workDate" | "clockOutAt">, asOf: Date, proposed?: { id: string; changes: CorrectionChange[] }) {
   const originalEvents = await tx.select().from(attendanceEvents).where(and(eq(attendanceEvents.employeeId, source.employeeId), eq(attendanceEvents.workSessionId, source.id), eq(attendanceEvents.verificationStatus, "ACCEPTED"))).orderBy(asc(attendanceEvents.occurredAt), asc(attendanceEvents.recordedAt));
   const assignments = await tx.select({ assignment: employeePolicyAssignments, policy: workPolicies }).from(employeePolicyAssignments).innerJoin(workPolicies, eq(employeePolicyAssignments.workPolicyId, workPolicies.id)).where(eq(employeePolicyAssignments.employeeId, source.employeeId)).orderBy(asc(employeePolicyAssignments.id));
   const commonCalendars = await tx.select().from(holidayCalendars).where(eq(holidayCalendars.id, COMMON_CALENDAR_ID));
@@ -19,7 +19,7 @@ export async function loadInput(tx: Tx, source: typeof workSessions.$inferSelect
   const leaves = await tx.select().from(leaveRecords).where(and(eq(leaveRecords.employeeId, source.employeeId), eq(leaveRecords.approvedStatus, "APPROVED"))).orderBy(asc(leaveRecords.id));
   const corrections = await tx.select().from(attendanceCorrections).where(and(eq(attendanceCorrections.employeeId, source.employeeId), eq(attendanceCorrections.status, "APPROVED"))).orderBy(asc(attendanceCorrections.id));
   const approvedRequests = await tx.select().from(correctionRequests).where(and(eq(correctionRequests.sessionId, source.id), eq(correctionRequests.status, "APPROVED"))).orderBy(asc(correctionRequests.decidedAt), asc(correctionRequests.id));
-  const events = replayCorrections(originalEvents, approvedRequests);
+  const events = replayCorrections(originalEvents, proposed ? [...approvedRequests, proposed] : approvedRequests);
   const active = (entry: { effectiveFrom: string; effectiveTo: string | null }, day: string) => entry.effectiveFrom <= day && (!entry.effectiveTo || entry.effectiveTo > day);
   const days: DayContext[] = [];
   const end = events.at(-1)?.eventType === "CLOCK_OUT" ? events.at(-1)!.occurredAt : (source.clockOutAt ?? asOf);

@@ -1,0 +1,16 @@
+.panel {
+  margin-top: 1.25rem;
+  padding: 1rem;
+  background: #edf1f9;
+  border-radius: 12px;
+}
+.panel h2 { margin: 0; }
+.clock, .status { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; color: var(--navy); }
+.clock { font-size: clamp(2rem, 5vw, 3rem); font-weight: 700; font-variant-numeric: tabular-nums; }
+.clock small, .details, .labels { font-size: .8rem; }
+.status { font-size: 1.25rem; padding-block: .45rem; }
+.progress progress { display: block; width: 100%; height: .75rem; accent-color: var(--navy); }
+.labels { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; margin-top: .35rem; }
+.details { margin-top: .6rem; color: var(--muted); }
+.details summary { cursor: pointer; }
+.details p { margin-bottom: 0; }

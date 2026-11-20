@@ -12,7 +12,7 @@ import { displayValue, matchesList, monthRange, settlementListTitle, settlementS
 import { createSettlementWorkbook, type ReportCell, type SettlementWorkbookData } from "./settlement-workbook";
 
 const maxCalculations = 2_000;
-const maxDetailRows = 20_000;
+const maxDetailRows = 10_000;
 const maxFileBytes = 12 * 1024 * 1024;
 
 export function parseSettlementExport(body: unknown) {

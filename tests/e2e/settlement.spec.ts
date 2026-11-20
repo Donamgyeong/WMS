@@ -18,7 +18,7 @@ for (const width of [1440, 1024, 390, 320]) test(`${width}px 확정·정정·취
   await expect(list.getByText("110000원", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "월 정산 확정 검토", exact: true }).click();
   const confirm = page.getByRole("dialog", { name: "월 정산 확정", exact: true });
-  await expect(confirm).toContainText("employee · 버전 1");
+  await expect(confirm.getByRole("listitem").filter({ hasText: "employee" })).toContainText("버전 1");
   await confirm.getByRole("checkbox").check(); await confirm.getByRole("button", { name: "대상 전체 정산 확정", exact: true }).click();
   await expect(confirm.getByRole("status")).toContainText("정산을 확정했습니다");
   await confirm.getByRole("button", { name: "닫기", exact: true }).click();
@@ -90,6 +90,6 @@ test("월 전체 직원 계산은 조회 직원과 독립적으로 중도 퇴사
   const dialog = page.getByRole("dialog",{name:"전체 직원 계산"});
   await dialog.getByRole("button",{name:"대상·진행 상황 조회"}).click();
   await dialog.getByRole("button",{name:"2명 전체 계산"}).click();
-  await expect(dialog).toContainText("manager · 미확정");
-  await expect(dialog).toContainText("employee · 기존 결과와 동일");
+  await expect(dialog.getByRole("listitem").filter({ hasText: "manager" })).toContainText("미확정");
+  await expect(dialog.getByRole("listitem").filter({ hasText: "employee" })).toContainText("기존 결과와 동일");
 });

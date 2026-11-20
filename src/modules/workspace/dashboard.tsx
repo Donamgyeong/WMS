@@ -5,6 +5,7 @@ import { duration } from "@/modules/dashboard/domain";
 import type { Overview } from "./dashboard-types";
 import { TimeBars } from "./time-bars";
 import { nextDate } from "./management-ui";
+import { StatusMessage } from "./feedback";
 const states: Record<string, string> = { NOT_STARTED: "출근 기록 없음", WORKING: "근무 중", ON_BREAK: "휴게 중", FINISHED: "퇴근 완료" };
 export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
   const [data, setData] = useState<Overview>();
@@ -46,7 +47,7 @@ export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
       <button onClick={() => { setDepartment(draftDepartment); setStateFilter(""); }}>부서 조회</button>
       <button onClick={() => void refresh()} disabled={busy}>현황 새로고침</button>
     </div>
-    {error && <p role="alert">{error}{data && " 이전 조회 결과입니다."}</p>}
+    {error && <StatusMessage tone="error" title="현황을 조회하지 못했습니다" note={data ? "이전 조회 결과입니다." : undefined}>{error}</StatusMessage>}
     {data && <>
       <p>근태 현황 범위 · {data.departments.find(d => d.id === department)?.name ?? (department ? "부서 미배정" : area === "admin" ? "전체 조직" : "담당 부서 전체")}</p>
       <div className="ws-live-metrics">
@@ -81,7 +82,7 @@ export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
               <label>이름 검색<input type="search" aria-label="이름 검색" placeholder="이름 검색" value={search} onChange={e => setSearch(e.target.value)} /></label>
 {currentWeek && <label>목록 상태<select value={stateFilter} onChange={e => setStateFilter(e.target.value)}><option value="">상태 전체</option>{Object.entries(states).map(([v,label]) => <option key={v} value={v}>{label}</option>)}</select></label>}
         <div className="ws-live-table ws-management-table ws-overview-list"><table><thead><tr><th>직원</th><th>부서</th>{currentWeek && <><th>현재 상태</th><th>오늘 실근로</th></>}<th>조회 주 실근로</th><th>확인 사항</th></tr></thead><tbody>{visible.map(e => <tr key={e.id}><th scope="row"><Link href={`/${area}/attendance?employeeId=${encodeURIComponent(e.id)}&from=${data.from}&to=${nextDate(data.to)}${currentWeek ? `&workDate=${data.today}` : ""}`}>{e.name} →</Link></th><td data-label="부서">{e.department}</td>{currentWeek && <><td data-label="현재 상태">{states[e.state]}{e.onLeave && " · 승인 휴가·반차"}</td><td data-label="오늘 실근로">{duration(e.todayMinutes)}</td></>}<td data-label="조회 주 실근로">{duration(e.weekMinutes)}{e.provisional && " (잠정)"}</td><td data-label="확인 사항">{currentWeek && e.missingDates.length ? `미종료 ${e.missingDates.length}건 · ` : ""}{e.unresolved ? "계산 미확정 항목 있음" : "—"}{e.weekMinutes > 3120 && " · 표시 범위 내 52시간 초과"}</td></tr>)}</tbody></table></div>
-        {!visible.length && <p role="status">조회 결과가 없습니다.</p>}
+        {!visible.length && <StatusMessage tone="info">조회 결과가 없습니다.</StatusMessage>}
         <p>월~일은 화면 조회 범위입니다. 주 시작일·경보 정책은 미정이며 진행 중 근무는 잠정 집계합니다.</p>
       </section>
       {area === "admin" && <section className="ws-live-card" aria-label="임금·정산 현황"><h2>임금·정산 현황 · 관리자 전용</h2><p>전체 조직 기준 최근 6개 정산 기간 · 직원별 최신 계산 버전</p>

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { CompensationData } from "./service";
+import { StatusMessage } from "@/modules/workspace/feedback";
 export function CompensationEditor({ employees, onSaved, initialEmployeeId = "" }: { initialEmployeeId?: string; employees: { id: string; name: string; department: string }[]; onSaved: () => Promise<void> }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [employeeId, setEmployeeId] = useState(initialEmployeeId);
@@ -57,7 +58,7 @@ export function CompensationEditor({ employees, onSaved, initialEmployeeId = "" 
             <div className="ws-inline-actions"><button disabled={!data || busy} type="submit">{busy ? "저장 중…" : previousId ? "새 계약 버전 저장" : "계약 등록"}</button><button type="button" onClick={() => { setError(""); setData(undefined); setReload(n => n + 1); }}>최신 이력 다시 조회</button></div>
           </fieldset>
         </form>
-        {employeeId && !data && !error && <p role="status">이력 조회 중입니다.</p>}{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+        {employeeId && !data && !error && <StatusMessage tone="loading">이력 조회 중입니다.</StatusMessage>}{error && <StatusMessage tone="error" title="처리하지 못했습니다">{error}</StatusMessage>}{notice && <StatusMessage tone="success">{notice}</StatusMessage>}
       </section>
     </dialog>
   </>;

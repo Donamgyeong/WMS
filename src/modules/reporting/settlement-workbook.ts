@@ -12,6 +12,7 @@ export type SettlementWorkbookData = {
   adjustments: ReportCell[][];
 };
 const amount = '#,##0.##########"원";[Red](#,##0.##########"원");0"원"';
+const integerAmount = '#,##0"원";[Red](#,##0"원");0"원"';
 const minutes = "#,##0.####";
 const col = (title: string, width: number, format?: string): Column => ({ title, width, format });
 const summary = [
@@ -44,7 +45,7 @@ export async function createSettlementWorkbook(data: SettlementWorkbookData) {
   function addTable(name: string, columns: Column[], tableRows: ReportCell[][], notes: string) {
     const sheet = workbook.addWorksheet(name, {
       views: [{ state: "frozen", ySplit: headerRow, xSplit: 1, showGridLines: false }],
-      pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: name === "정정 이력" ? 1 : 2, fitToHeight: 0, printTitlesRow: "1:6" },
+      pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: name === "정정 이력" ? 1 : 2, fitToHeight: 0, printTitlesRow: "1:6", printTitlesColumn: "A:A" },
     });
     sheet.columns = columns.map(column => ({ width: column.width, style: { numFmt: column.format } }));
     sheet.properties.defaultRowHeight = 20;
@@ -81,6 +82,7 @@ export async function createSettlementWorkbook(data: SettlementWorkbookData) {
         cell.fill = fill(index % 2 ? "FFF0F5FA" : "FFFFFFFF");
         cell.font = { name: "맑은 고딕", size: 10, color: { argb: "FF21364B" } };
         cell.alignment = { vertical: "middle", horizontal: typeof value === "number" ? "right" : "left", wrapText: true };
+        if (Number.isInteger(value) && columns[column - 1].format === amount) cell.numFmt = integerAmount;
         if (name === "정산 요약" && column === 3 && value === "미확정") {
           cell.fill = fill("FFFFE9BD");
           cell.font = { ...cell.font, bold: true, color: { argb: "FF73490C" } };

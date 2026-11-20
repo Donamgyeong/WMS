@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { ListFilters } from "@/modules/workspace/management-ui";
+import { StatusMessage } from "@/modules/workspace/feedback";
 
 export function SettlementDownload({ month, employeeId, filters, disabled }: {
   month: string;
@@ -43,7 +44,7 @@ export function SettlementDownload({ month, employeeId, filters, disabled }: {
       <button className="ws-secondary" type="button" disabled={disabled || downloading} onClick={() => void download("detail")}>상세 구간 Excel</button>
       <span>{month} · 적용 조건의 전체 결과</span>
     </div>
-    {downloading && <p role="status">정산 Excel 생성 중입니다.</p>}
-    {error && <p role="alert">{error}</p>}
+    {downloading && <StatusMessage tone="loading">정산 Excel 생성 중입니다.</StatusMessage>}
+    {error && <StatusMessage tone="error" title="Excel을 내려받지 못했습니다">{error}</StatusMessage>}
   </>;
 }

@@ -39,3 +39,12 @@ export const configurationActions: Record<string, { add: string; edit: string }>
   "근무 정책": { add: "정책 만들기", edit: "새 버전 만들기" }, "근무지·접속 검증": { add: "근무지 등록", edit: "수정" },
   "정책 적용 이력": { add: "정책 배정", edit: "재배정" },
 };
+
+const itemColumns = new Set(["미확정 사유", "근무·휴게 경고", "허용 CIDR"]);
+/** Columns whose cell holds several values; returns them separately so long lists can be folded. */
+export function splitCellItems(column: string, value: string): string[] | null {
+  if (!itemColumns.has(column) || value === "—" || value === "등록 없음") return null;
+  if (column === "근무·휴게 경고") return value.split(/ · (?=\d{4}-\d{2}-\d{2} · )/);
+  try { const parsed: unknown = JSON.parse(value); if (Array.isArray(parsed)) return parsed.map(String); } catch { /* Plain text list. */ }
+  return value.split(", ");
+}

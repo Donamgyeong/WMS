@@ -6,6 +6,7 @@ import { recordLabels } from "@/modules/calendar/personal-ui";
 import { correctionChanges, localInputTime, type CorrectionDraft, type OriginalRecord } from "./correction-editor-domain";
 import { CorrectionRecords } from "./correction-records";
 import { createAttendanceRequestId } from "./request-id";
+import { StatusMessage } from "@/modules/workspace/feedback";
 
 const endpoint = "/api/attendance/direct-correction";
 type Month = { month: string; finalized?: boolean };
@@ -76,13 +77,13 @@ export function DirectCorrectionEditor({ employeeId, workDate, canViewPayroll, o
   }
   const months = saved ?? review?.months;
   return <section className="ws-live-card">
-    {error && <p role="alert">{error}</p>}
+    {error && <StatusMessage tone="error" title="정정하지 못했습니다">{error}</StatusMessage>}
     {needsReload && <button type="button" className="ws-secondary" onClick={() => {
       setNeedsReload(false); setBaseline(undefined); setReview(undefined); setRequestId(""); setError(""); setAttempt(v => v + 1);
     }}>기록 다시 불러오기</button>}
-    {!baseline && (error ? <button type="button" className="ws-secondary" onClick={() => { setError(""); setAttempt(v => v + 1); }}>다시 조회</button> : <p role="status">근무 기록을 불러오는 중입니다.</p>)}
+    {!baseline && (error ? <button type="button" className="ws-secondary" onClick={() => { setError(""); setAttempt(v => v + 1); }}>다시 조회</button> : <StatusMessage tone="loading">근무 기록을 불러오는 중입니다.</StatusMessage>)}
     {baseline && <p><strong>{baseline.employeeName} · {workDate}</strong> · 서울 시간</p>}
-    {saved && <p role="status">직권 정정을 저장했습니다.</p>}
+    {saved && <StatusMessage tone="success">직권 정정을 저장했습니다.</StatusMessage>}
     {baseline && !saved && <form className="ws-correction-form" onChange={() => setReview(undefined)} onSubmit={e => { e.preventDefault(); void submit(); }}>
       <fieldset className="ws-correction-fields" disabled={busy}>
         <details><summary>원본 이벤트 보기</summary><EventList title="원본 이벤트" events={baseline.originals} /></details>

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Place } from "./place-search";
 import type * as Leaflet from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { StatusMessage } from "@/modules/workspace/feedback";
 type Props = { latitude: string; longitude: string; disabled: boolean; onChange: (latitude: string, longitude: string) => void };
 export function LocationPicker({ latitude, longitude, disabled, onChange }: Props) {
   const [query, setQuery] = useState("");
@@ -85,14 +86,14 @@ export function LocationPicker({ latitude, longitude, disabled, onChange }: Prop
       <label>장소명·주소 검색<input type="search" value={query} maxLength={100} placeholder="예: 서울시청, 테헤란로 152" onChange={e => { request.current?.abort(); setSearching(false); setQuery(e.target.value); setPlaces([]); setSearched(false); setSearchError(""); }} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void search(); } }} /></label>
       <button type="button" disabled={disabled || searching || !ready || query.trim().length < 2} onClick={() => void search()}>{searching ? "검색 중…" : "장소 검색"}</button>
     </div>
-    {searchError && <p role="alert">{searchError}</p>}
-    {searched && !places.length && <p role="status">검색 결과가 없습니다. 다른 장소명이나 주소로 검색하세요.</p>}
+    {searchError && <StatusMessage tone="error" title="장소 검색 실패">{searchError}</StatusMessage>}
+    {searched && !places.length && <StatusMessage tone="info">검색 결과가 없습니다. 다른 장소명이나 주소로 검색하세요.</StatusMessage>}
     {places.length > 0 && <ul className="ws-place-results" aria-label="장소 검색 결과">{places.map(place => <li key={place.id}><button type="button" disabled={disabled || !ready} onClick={() => { onChange(place.latitude, place.longitude); map.current?.setView([Number(place.latitude), Number(place.longitude)], 17); setPlaces([]); setSearched(false); }}><strong>{place.name}</strong><span>{place.address}</span></button></li>)}</ul>}
     <p className="ws-place-credit">장소 검색: Photon · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a></p>
     <div ref={container} className="ws-location-map" role="region" aria-label="근무지 지도" />
-    {!ready && !error && <p role="status">지도를 불러오는 중입니다.</p>}
-    {tileError && <p role="alert">지도 배경을 불러오지 못했습니다. 네트워크 연결을 확인하세요.</p>}
-    {error && <p role="alert">{error}</p>}
+    {!ready && !error && <StatusMessage tone="loading">지도를 불러오는 중입니다.</StatusMessage>}
+    {tileError && <StatusMessage tone="warning">지도 배경을 불러오지 못했습니다. 네트워크 연결을 확인하세요.</StatusMessage>}
+    {error && <StatusMessage tone="error" title="지도 오류">{error}</StatusMessage>}
     <div className="ws-location-result"><output aria-label="선택 위치">{selected ? `위도 ${latitude} · 경도 ${longitude}` : "아직 위치를 선택하지 않았습니다."}</output><button type="button" disabled={disabled || !ready} onClick={() => { const point = map.current?.getCenter().wrap(); if (point) onChange(point.lat.toFixed(7), point.lng.toFixed(7)); }}>지도 중심 선택</button></div>
   </section>;
 }

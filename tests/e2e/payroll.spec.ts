@@ -27,7 +27,7 @@ test("모바일 정책 등록과 월 계산·멱등 저장·미확정 표시", a
   await editor.getByRole("button", { name: "월 임금 계산·저장" }).click(); await expect(editor.getByRole("status")).toContainText("110000원");
   await editor.getByRole("button", { name: "월 임금 계산·저장" }).click(); await expect(editor.getByRole("status")).toContainText("동일 입력");
   await pool.query("UPDATE work_policies SET settings='{}' WHERE id='standard'");
-  await editor.getByRole("button", { name: "월 임금 계산·저장" }).click(); await expect(editor.getByRole("status")).toContainText("미확정");
+  await editor.getByRole("button", { name: "월 임금 계산·저장" }).click(); await expect(editor.getByLabel("계산 결과")).toContainText("미확정");
   expect((await pool.query("SELECT total_calculated_pay FROM payroll.payroll_calculations ORDER BY calculation_version")).rows.map(r => r.total_calculated_pay)).toEqual(["110000", null]);
   await page.screenshot({ path: "test-results/payroll-calculation-mobile.png", fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -45,7 +45,7 @@ test("휴게·근무시간 부족은 정산 경고로 표시하고 금액을 계
   await dialog.getByLabel("계산 직원").selectOption("employee"); await dialog.getByLabel("정산월", { exact: true }).fill("2026-11");
   await dialog.getByRole("button", { name: "월 임금 계산·저장" }).click();
   await expect(dialog.getByRole("status")).toContainText("70000원");
-  await expect(dialog.getByRole("status")).toContainText("경고:");
+  await expect(dialog.getByRole("region", { name: "근무·휴게 경고" })).toBeVisible();
   await dialog.getByRole("button", { name: "닫기", exact: true }).click();
   for (const width of [1440, 1024, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });

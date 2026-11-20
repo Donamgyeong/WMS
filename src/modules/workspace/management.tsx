@@ -14,8 +14,9 @@ import { ConfigurationDialog } from "@/modules/admin-management/dialog";
 import { useSearchParams } from "next/navigation";
 import { dashboardRange } from "@/modules/dashboard/domain";
 import { parseManagementQuery } from "./management-domain";
-import { configurationActions, detailSections, displayValue, isTechnicalCell, matchesList, monthRange, nextDate, recordQuery, settlementListTitle, settlementStatuses, type ListFilters } from "./management-ui";
+import { configurationActions, detailSections, displayValue, isTechnicalCell, matchesList, monthRange, nextDate, recordQuery, settlementListTitle, splitCellItems, settlementStatuses, type ListFilters } from "./management-ui";
 import { payrollReason } from "@/modules/payroll/reasons";
+import { StatusMessage, errorText } from "./feedback";
 import { DirectCorrectionEditor } from "@/modules/attendance/direct-correction-editor";
 import { ActionDialog } from "./action-dialog";
 import type { WorkspaceRoute } from "./routes";
@@ -70,7 +71,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
     const active = new AbortController(); controller.current = active;
     setBusy(true); setError("");
     try { const value = await loadManagement(area, route.key, query, active.signal); if (!active.signal.aborted) setData(value); }
-    catch (e) { if (!active.signal.aborted) setError(e instanceof Error ? e.message : "조회에 실패했습니다."); }
+    catch (e) { if (!active.signal.aborted) setError(errorText(e, "조회에 실패했습니다.")); }
     finally { if (!active.signal.aborted) setBusy(false); }
   }, [area, route.key, query]);
   const refreshDetail = useCallback(async () => {
@@ -79,7 +80,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
     const active = new AbortController(); detailController.current = active;
     setDetailBusy(true); setDetailError("");
     try { const value = await loadManagement(area, route.key, selection, active.signal); if (!active.signal.aborted) setDetail(value); }
-    catch (e) { if (!active.signal.aborted) { setDetail(undefined); setDetailError(e instanceof Error ? e.message : "상세 조회에 실패했습니다."); } }
+    catch (e) { if (!active.signal.aborted) { setDetail(undefined); setDetailError(errorText(e, "상세 조회에 실패했습니다.")); } }
     finally { if (!active.signal.aborted) setDetailBusy(false); }
   }, [area, route.key, selection]);
   useEffect(() => { const timer = setTimeout(() => void refresh(), 0); return () => { clearTimeout(timer); controller.current?.abort(); }; }, [refresh]);
@@ -107,7 +108,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
       const result = await response.json(); if (!response.ok) throw new Error(result.error);
       setNotice(result.sessions.length ? "재계산을 완료했습니다. 원본과 이전 버전을 보존했습니다." : "재계산할 세션이 없습니다.");
       await Promise.all([refresh(), refreshDetail()]);
-    } catch (e) { setDetailError(e instanceof Error ? e.message : "재계산에 실패했습니다."); }
+    } catch (e) { setDetailError(errorText(e, "재계산에 실패했습니다.")); }
     finally { setRecalculating(false); }
   }
   const person = data?.employees.find(p => p.id === query.employeeId);
@@ -129,7 +130,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
       <button className="ws-secondary" type="button" disabled={busy} onClick={() => void refresh()}>적용 조건 새로고침</button>
     </form><p>조건을 입력한 뒤 조회를 누르세요. 직원·부서는 직원 연결 목록에 적용하고, 내용 검색은 목록에만 적용합니다. 선택 기록의 상세 근거는 검색하지 않습니다.</p>
     <p aria-label="적용된 조회 조건">적용됨: {context}{filters.search && ` · 검색: ${filters.search}`}{filters.department && ` · 부서: ${data?.departments.find(d => d.id === filters.department)?.name ?? "부서 미배정"}`}{filters.status && ` · 상태: ${displayValue(filters.status)}`}</p></section>
-    {busy && <p role="status">조회 중입니다.</p>}{error && <p role="alert">{error}{data && " 이전 조회 결과입니다."}</p>}{notice && <p role="status">{notice}</p>}
+    {busy && <StatusMessage tone="loading">조회 중입니다.</StatusMessage>}{error && <StatusMessage tone="error" title="조회하지 못했습니다" note={data ? "이전 조회 결과입니다." : undefined} action={<button type="button" onClick={() => void refresh()}>다시 조회</button>}>{error}</StatusMessage>}{notice && <StatusMessage tone="success">{notice}</StatusMessage>}
     {data && <>
       {settlements && <SettlementActions month={query.from.slice(0, 7)} calculationId={selection?.calculationId} employeeName={data.employees.find(p => p.id === selection?.employeeId)?.name} finalized={detail?.sections.find(s => s.title === "정산 버전 이력")?.rows.find(r => r.id === selection?.calculationId)?.cells[2] === "FINALIZED"} onSaved={async () => { await Promise.all([refresh(), refreshDetail()]); }} />}
       {settlements && <ActionDialog title="전체 직원 계산"><BatchEditor key={query.from} month={query.from.slice(0,7)} onSaved={refresh}/></ActionDialog>}
@@ -158,7 +159,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
     {selection && <section className="ws-detail-panel" aria-label="선택 기록 상세">
       <div className="ws-panel-heading"><h2 ref={detailHeading} tabIndex={-1}>{selection.workDate ? `선택 근무일 ${selection.workDate}` : "선택 정산 상세"}</h2><button className="ws-secondary" type="button" onClick={closeDetail}>상세 닫기 · 목록으로</button></div>
       <p>{(detail ?? data)?.employees.find(p => p.id === selection.employeeId)?.name} · 목록의 검색 조건과 별도로 상세 근거를 표시합니다.</p>
-      {detailBusy && <p role="status">상세 조회 중입니다.</p>}{detailError && <p role="alert">{detailError}<button className="ws-secondary" onClick={() => void refreshDetail()}>상세 다시 조회</button></p>}
+      {detailBusy && <StatusMessage tone="loading">상세 조회 중입니다.</StatusMessage>}{detailError && <StatusMessage tone="error" title="상세를 조회하지 못했습니다" action={<button type="button" onClick={() => void refreshDetail()}>상세 다시 조회</button>}>{detailError}</StatusMessage>}
       <div className="ws-inline-actions">{area === "admin" && attendance && <button disabled={detailBusy || recalculating} onClick={() => void recalculate()}>선택 근무일 재계산</button>}{area === "team" && route.key !== "team-detail" && <Link href={`/team/attendance/detail?employeeId=${encodeURIComponent(selection.employeeId ?? "")}&workDate=${selection.workDate}`}>근태 상세 페이지 →</Link>}</div>
       {attendance && detail?.correctionTarget && selection.employeeId && selection.workDate && <ActionDialog
         key={`${selection.employeeId}:${selection.workDate}`}
@@ -166,18 +167,19 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
         <DirectCorrectionEditor employeeId={selection.employeeId} workDate={selection.workDate} canViewPayroll={area === "admin"} onSaved={async () => { await Promise.all([refresh(), refreshDetail()]); }} />
       </ActionDialog>}
       {settlements && <AllocationChart row={detail?.sections.find(s => s.title === "정산 버전 이력")?.rows.find(r => r.id === selection.calculationId)} />}
-      {attendance && detail && <section className="ws-live-card"><h3>원본 근무 타임라인</h3><ol className="ws-event-line">{detail.sections.find(s => s.title === "원본 이벤트")?.rows.map(r => <li key={r.id}>{r.cells[0]} · {displayValue(r.cells[2])}</li>)}</ol></section>}
+      {attendance && detail && <section className="ws-live-card"><h3>원본 근무 타임라인</h3><ol className="ws-event-line">{detail.sections.find(s => s.title === "원본 이벤트")?.rows.map(r => <li key={r.id}><time>{r.cells[0]}</time> <span className="ws-chip">{displayValue(r.cells[2])}</span></li>)}</ol></section>}
       {detail?.sections.filter(s => detailSections.has(s.title)).map(section => <ManagementTable key={section.title} section={section} rows={section.rows} onSelect={selectRecord} />)}
     </section>}
     {data && <><details className="ws-live-note" aria-label="미구현 기능"><summary>지원 범위와 미구현 기능</summary><ul>{data.unavailable.map(item => <li key={item}>{item}</li>)}</ul></details>
-    <p className="ws-live-note">실제 DB 조회 · {new Date(data.asOf).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} 기준</p></>}
+    <p className="ws-live-note ws-live-asof">실제 DB 조회 · {new Date(data.asOf).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} 기준</p></>}
   </div>;
 }
 function Cell({ value, column }: { value: string; column: string }) {
-  if (column === "미확정 사유" && value !== "—") {
-    let reasons: string[];
-    try { const parsed: unknown = JSON.parse(value); reasons = Array.isArray(parsed) ? parsed.map(String) : [value]; } catch { reasons = value.split(", "); }
-    return <ul className="ws-reason-list">{reasons.map((reason, i) => <li key={i}>{payrollReason(reason)}</li>)}</ul>;
+  const items = splitCellItems(column, value);
+  if (items) {
+    const show = column === "미확정 사유" ? payrollReason : (item: string) => item;
+    const head = items.slice(0, 3), rest = items.slice(3);
+    return <><ul className="ws-reason-list">{head.map((item, i) => <li key={i}>{show(item)}</li>)}</ul>{rest.length > 0 && <details><summary>나머지 {rest.length}건 보기</summary><ul className="ws-reason-list">{rest.map((item, i) => <li key={i}>{show(item)}</li>)}</ul></details>}</>;
   }
   const technical = isTechnicalCell(column, value);
   if (technical) return <details><summary>기술 상세 보기</summary><pre className="ws-live-json">{value}</pre></details>;

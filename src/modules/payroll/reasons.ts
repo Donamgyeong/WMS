@@ -34,3 +34,6 @@ export const payrollReason = (code: string) => labels[code] ?? "근태 및 정�
 export function payrollWarning(warning: { code: string; workDate: string; actualMinutes: number; requiredMinutes: number }) {
   return `${warning.workDate} · ${payrollReason(warning.code)} (기록 ${warning.actualMinutes}분 / 기준 ${warning.requiredMinutes}분)`;
 }
+export function payrollWarningIssue(warning: { code: string; workDate: string; actualMinutes: number; requiredMinutes: number }) {
+  return { title: payrollReason(warning.code), detail: `${warning.workDate} · 기록 ${warning.actualMinutes}분 / 기준 ${warning.requiredMinutes}분` };
+}

@@ -5,6 +5,7 @@ import { policyFieldGroups } from "./policy-field-groups";
 import { LocationPicker } from "./location-picker";
 import { roleLabel } from "@/modules/identity/role-labels";
 import type { Configuration } from "./service";
+import { FieldRows, StatusMessage, errorText } from "@/modules/workspace/feedback";
 type Fields = Record<string, string>;
 const actions = {
   "department.assign": "부서에 직원 배치",
@@ -88,7 +89,7 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
       if (deletingPolicy || (updatingPolicy && retro)) setCompleted(true);
       else await load();
       await onSaved();
-    } catch (e) { setError(e instanceof Error ? e.message : "저장에 실패했습니다."); }
+    } catch (e) { setError(errorText(e, "저장에 실패했습니다.")); }
     finally { setBusy(false); }
   }
   const people = data?.people ?? [], departments = data?.departments ?? [];
@@ -104,11 +105,11 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
     setError(""); setMessage("");
   }
   return <section className="ws-live-card ws-config" aria-label="관리 데이터 편집">
-    {!data && !error && <p role="status">편집 정보를 불러오는 중입니다.</p>}
+    {!data && !error && <StatusMessage tone="loading">편집 정보를 불러오는 중입니다.</StatusMessage>}
     {data && request.action === "employee.save" && <div className="ws-config-modes" role="group" aria-label="직원 수정 항목">
       {(["employee.save", "employee.status", "password.reset"] as const).map(mode => <button type="button" key={mode} disabled={busy} aria-label={actions[mode]} aria-pressed={action === mode} onClick={() => changeAction(mode)}>{{ "employee.save": "정보·권한", "employee.status": "계정 상태", "password.reset": "비밀번호" }[mode]}</button>)}
     </div>}
-    {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    {error && <StatusMessage tone="error" title="저장하지 못했습니다">{error}</StatusMessage>}{message && <StatusMessage tone="success">{message}</StatusMessage>}
     {data && <form onSubmit={save}>
       <fieldset disabled={busy || completed} className="ws-config-fields" aria-label={actions[action]}>
       {action === "department.save" && <>{input("name", "부서명", "text", true)}{options("parentId", "상위 부서", departments.filter(d => d.id !== fields.id))}{options("managerId", "지정 부서장", people.filter(p => p.active))}</>}
@@ -139,7 +140,7 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
         {!candidates.length && <p>{search ? "검색 결과가 없습니다." : "배치할 수 있는 활성 직원이 없습니다."}</p>}
         {selected.length >= 100 && <p>한 번에 100명까지 선택할 수 있습니다.</p>}
       </fieldset>}
-      {reviewed && review && <div><ul>{review.summary.map((line,i) => <li key={i}>{line}</li>)}</ul>{review.settlementMonths.map(m => <a key={m.month} href={`/admin/settlements?month=${m.month}`}>{m.month} {m.finalized ? "차액 검토" : "정산 재계산"} </a>)}</div>}
+      {reviewed && review && <section className="ws-issues ws-issues-info" aria-label="소급 영향 확인"><header><h3>소급 영향</h3><span className="ws-issues-total">{review.summary.length}건</span></header><ul>{review.summary.map((line,i) => <li key={i}><div className="ws-issue-main"><span>{line}</span></div></li>)}</ul>{review.settlementMonths.length > 0 && <FieldRows rows={[{ label: "영향받는 정산월", wide: true, value: <span className="ws-result-head">{review.settlementMonths.map(m => <a key={m.month} className="ws-chip" href={`/admin/settlements?month=${m.month}`}>{m.month} {m.finalized ? "차액 검토" : "정산 재계산"}</a>)}</span> }]} />}</section>}
       <div className="ws-config-actions"><button type="submit" className={deletingPolicy ? "ws-danger" : undefined} disabled={busy || (assigning && !selected.length) || (action === "workplace.save" && (!fields.latitude || !fields.longitude))}>{busy ? "저장 중…" : retro ? reviewed ? updatingPolicy ? "정책 수정 적용" : overlappingPolicy ? "새 버전 생성 및 소급 적용" : "소급 적용" : "소급 영향 확인" : assigning ? `${selected.length}명 ${action === "policy.assign" ? "정책 배정" : "부서 배치"}` : deletingPolicy ? "정책 삭제" : "변경 저장"}</button></div>
       </fieldset>
     </form>}

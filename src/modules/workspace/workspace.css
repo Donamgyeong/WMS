@@ -100,8 +100,6 @@
 .workspace-design .ws-config-fields input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--navy); }
 .ws-config-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; padding-top: 20px; margin-top: 4px; border-top: 1px solid var(--line); }
 .workspace-design .ws-config-actions button { min-height: 42px; padding: 10px 24px; border-radius: 8px; background: var(--navy); color: #fff; font-size: 13px; font-weight: 700; text-align: center; }
-.ws-config > [role=alert], .ws-config > [role=status] { padding: 12px 16px; border-radius: 8px; background: #edf1f9; color: var(--navy); }
-.ws-config > [role=alert] { background: #fff8ec; color: #805c1c; }
 @media (max-width: 767px) {
   .ws-config { gap: 20px; }
   .ws-config-toolbar { gap: 12px; align-items: stretch; padding-bottom: 16px; }
@@ -303,3 +301,66 @@
 .ws-month-grid button[data-kind] { min-height: 3rem; background: white; }
 .ws-month-grid button[data-kind=weekend] { background: #edf1f6; }
 .ws-month-grid button[data-kind=holiday] { background: #f4ecdf; color: #67461c; }
+
+/* Shared status messages and issue lists (see feedback.tsx) */
+.ws-message { --tone: var(--navy); --tone-bg: #edf1f9; display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px 12px; padding: 12px 16px; border: 1px solid var(--line); border-inline-start: 4px solid var(--tone); border-radius: 8px; background: var(--tone-bg); color: var(--ink); min-width: 0; }
+.ws-message-error { --tone: #a02b2b; --tone-bg: #fdf2f2; }
+.ws-message-warning { --tone: #b7771c; --tone-bg: #fff8ec; }
+.ws-message-success { --tone: #246448; --tone-bg: #eef7f2; }
+.ws-message-loading { --tone: #657583; --tone-bg: #f4f6f8; }
+.ws-message::before { content: attr(data-label); flex: none; padding: 1px 8px; border-radius: 999px; background: var(--tone); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; }
+.ws-message-body { flex: 1 1 220px; display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ws-message-body strong { font-size: 13px; }
+.workspace-design .ws-message-body p, .ws-live-card .ws-message-body p { font-size: 13px; color: var(--ink); }
+.ws-message-body small { font-size: 12px; color: var(--muted); }
+.ws-message-action { flex: none; margin-inline-start: auto; }
+.workspace-design .ws-message-action button, .workspace-design .ws-message-action a { padding: 6px 12px; border: 1px solid var(--tone); border-radius: 8px; background: #fff; color: var(--tone); font-size: 12px; white-space: nowrap; }
+.ws-issues { --tone: #a02b2b; --tone-bg: #fdf2f2; display: grid; gap: 8px; padding: 12px 16px; border: 1px solid var(--line); border-inline-start: 4px solid var(--tone); border-radius: 8px; background: var(--tone-bg); min-width: 0; }
+.ws-issues-warning { --tone: #b7771c; --tone-bg: #fff8ec; }
+.ws-issues-info { --tone: var(--navy); --tone-bg: #edf1f9; }
+.ws-issues header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ws-issues h3 { margin: 0; font-size: 13px; color: var(--tone); }
+.ws-issues-total { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.workspace-design .ws-issues > p { font-size: 12px; color: var(--muted); }
+.ws-issues ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; max-height: 260px; overflow-y: auto; }
+.ws-issues li { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid #0000001a; font-size: 13px; overflow-wrap: anywhere; }
+.ws-issues li:first-child { border-top: 0; }
+.ws-issue-main { display: flex; align-items: baseline; gap: 8px; }
+.ws-issue-count { flex: none; font-style: normal; font-size: 11px; padding: 0 6px; border-radius: 999px; background: #fff; color: var(--tone); border: 1px solid var(--tone); }
+.ws-issues li small { font-size: 12px; color: var(--muted); }
+.ws-issues li a { justify-self: start; font-size: 12px; color: var(--navy); text-decoration: underline; }
+.ws-issues details > summary { cursor: pointer; font-size: 12px; color: var(--navy); }
+.ws-issues details[open] > summary { margin-bottom: 4px; }
+.ws-result { display: grid; gap: 12px; min-width: 0; }
+.ws-result-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ws-result-head strong { font-size: 14px; }
+.ws-chip { display: inline-block; padding: 1px 10px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font-size: 12px; color: var(--navy); white-space: nowrap; }
+.ws-chip-warn { border-color: #b7771c; color: #805c1c; background: #fff8ec; }
+.ws-chip-ok { border-color: #246448; color: #246448; background: #eef7f2; }
+.ws-row-list { list-style: none; margin: 0; padding: 0; display: grid; border: 1px solid var(--line); border-radius: 8px; max-height: 320px; overflow-y: auto; }
+.ws-row-list > li { display: grid; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }
+.ws-row-list > li:first-child { border-top: 0; }
+.ws-row-list > li[data-problem="true"] { background: #fff8ec; }
+.ws-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ws-row-head > strong { font-size: 13px; }
+.ws-row-head > a { margin-inline-start: auto; font-size: 12px; color: var(--navy); text-decoration: underline; }
+.ws-fields { display: grid; gap: 4px 16px; margin: 0; font-size: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.ws-fields > div { display: grid; gap: 0; min-width: 0; }
+.ws-fields dt { color: var(--muted); font-size: 11px; }
+.ws-fields dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.ws-fields > div.ws-field-wide { grid-column: 1 / -1; }
+.ws-config-dialog .ws-message, .ws-config-dialog .ws-issues { margin-block: 4px; }
+@media (max-width: 767px) { .ws-message-action { margin-inline-start: 0; width: 100%; } .ws-issues ul, .ws-row-list { max-height: 240px; } }
+/* List vs. detail evidence, notes and timeline */
+.ws-detail-panel > .ws-panel-heading { padding-bottom: 12px; border-bottom: 1px solid #b5c4dd; }
+.ws-detail-panel .ws-live-card { border-inline-start: 4px solid var(--navy); }
+.ws-detail-panel .ws-live-card h2, .ws-detail-panel .ws-live-card h3 { color: var(--navy); }
+details.ws-live-note { padding: 10px 14px; border: 1px dashed var(--line); border-radius: 8px; background: #fff; }
+details.ws-live-note ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.ws-live-asof { padding-inline-start: 10px; border-inline-start: 3px solid var(--line); }
+.ws-event-line { list-style: none; margin: 0; }
+.ws-event-line li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; position: relative; }
+.ws-event-line li::before { content: ""; position: absolute; inset-inline-start: calc(-1.5rem - 5px); width: 7px; height: 7px; border-radius: 50%; background: var(--navy); }
+.ws-event-line time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+.ws-reason-list details > summary { font-size: 12px; }
+.ws-live-table .ws-reason-list { list-style: disc; }

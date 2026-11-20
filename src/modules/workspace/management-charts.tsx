@@ -40,14 +40,12 @@ export function ScheduleGrid({ data, filters, employeeId, edit }: { data: Manage
   function dayLabel(day: string) {
     return holidays.find(r => r.cells[0] === day)?.cells[1] ?? ([0,6].includes(new Date(day).getUTCDay()) ? "휴무일" : "근무일");
   }
-  const months = [...new Set(dates.map(d => d.slice(0, 7)))];
   const month = selected.slice(0, 7);
   const visibleDates = edit ? dates.filter(d => d.startsWith(month)) : week;
   const offsetDays = new Date(visibleDates[0]).getUTCDay();
   return <section className="ws-live-card"><h2>{edit ? "월간 공통 휴일" : "부서 주간 일정"}</h2>
     <p>직원·부서 조건은 휴가·반차에 적용합니다. 내용 검색은 아래 조회 목록에 적용합니다.</p>
-    {edit ? <label>표시 월<select value={month} onChange={e => setSelected(dates.find(d => d.startsWith(e.target.value))!)}>{months.map(m => <option key={m}>{m}</option>)}</select></label> :
-      <div className="ws-inline-actions"><button disabled={!offset} onClick={() => { setOffset(offset - 7); setSelected(dates[offset - 7]); }}>이전 7일</button>
+    {!edit && <div className="ws-inline-actions"><button disabled={!offset} onClick={() => { setOffset(offset - 7); setSelected(dates[offset - 7]); }}>이전 7일</button>
       <button disabled={offset + 7 >= dates.length} onClick={() => { setOffset(offset + 7); setSelected(dates[offset + 7]); }}>다음 7일</button></div>}
     {edit ? <div className="ws-month-grid">{["일","월","화","수","목","금","토"].map(d => <span className="ws-month-weekday" key={d}>{d}</span>)}
       {Array.from({length: offsetDays}, (_,i) => <span key={i} />)}

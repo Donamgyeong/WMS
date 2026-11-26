@@ -245,7 +245,7 @@ export async function changeConfiguration(db: Db, actor: ConfigurationActor, inp
       const people = selectedPeople(bounds.effectiveFrom <= today);
       if (!policy || bounds.effectiveFrom < policy.effectiveFrom || (policy.effectiveTo && (!bounds.effectiveTo || bounds.effectiveTo > policy.effectiveTo))) fail("배정 기간은 정책 유효 기간 안에 있어야 합니다.");
       if (bounds.effectiveFrom <= today) {
-        if (!bounds.effectiveTo || actor === "DATABASE_OPERATOR") throw new ConfigurationError(400,"관리자 화면에서 종료일과 소급 사유를 입력하세요.");
+        if (actor === "DATABASE_OPERATOR") throw new ConfigurationError(400,"관리자 화면에서 소급 사유를 입력하세요.");
         const { applyRetroactive } = await import("./retroactive");
         return applyRetroactive(tx, actor.employeeId, data, people.map(p => p.id), workPolicyId, bounds.effectiveFrom, bounds.effectiveTo, b);
       }

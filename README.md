@@ -46,7 +46,7 @@ DEPLOY_HOST=nas.local DEPLOY_USER=admin ./scripts/deploy.sh
 
 SSH 비밀번호는 프롬프트에 한 번 입력한다(연결 재사용, 저장 안 함). 이어서 sudo 비밀번호를 묻고, 단계마다 `sudo -S`의 stdin으로만 전달한다. 선택 변수: `DEPLOY_PORT`, `DEPLOY_DIR`, `DEPLOY_DOCKER`, `DEPLOY_SUDO`, `DEPLOY_PLATFORM`.
 
-이미지는 **로컬에서 빌드**한다(로컬 Docker·buildx 필요). 현재 커밋(HEAD)을 NAS의 CPU(`uname -m`)에 맞는 플랫폼(`linux/amd64`·`linux/arm64`, `DEPLOY_PLATFORM`으로 지정 가능)으로 빌드해 `wms-app:<커밋>` 태그로 `docker save | gzip` 후 SSH로 전송·`docker load`한다. NAS에는 소스 없이 이미지와 `compose.prod.yaml`, 배포 태그를 담은 `.env.deploy`만 올라가며(수동 compose 명령에 `--env-file .env.deploy` 필요), 오래된 `wms-app` 이미지는 자동 삭제하지 않는다(`docker image prune -a` 등으로 정리). 순서: 로컬 빌드 → 전송 → DB 기동 → 마이그레이션 → 앱·터널 기동 → `/api/health` 확인. 이전 방식(NAS에서 빌드)으로 배포했다면 `$DEPLOY_DIR/src`는 삭제해도 된다.
+이미지는 **로컬에서 빌드**한다(로컬 Docker·buildx 필요). 현재 커밋(HEAD)을 NAS의 CPU(`uname -m`)에 맞는 플랫폼(`linux/amd64`·`linux/arm64`, `DEPLOY_PLATFORM`으로 지정 가능)으로 빌드해 `wms-app:<커밋>` 태그로 `docker save | gzip` 후 SSH로 전송·`docker load`한다. NAS에는 소스 없이 이미지와 `compose.prod.yaml`, 배포 태그를 담은 `.env.deploy`만 올라가며(수동 compose 명령에 `--env-file .env.deploy` 필요), 오래된 `wms-app` 이미지는 자동 삭제하지 않는다(`docker image prune -a` 등으로 정리). 순서: 로컬 빌드 → 전송 → DB 기동 → 마이그레이션 → 앱·터널(·HuDy worker) 기동 → `/api/health` 확인. NAS의 `.env.production`에 `HUDY_API_KEY`가 있으면 공휴일 수집 worker(`hudy-sync`)도 함께 기동·교체하고 실행 중인지 확인하며, 키가 없으면 건너뛴다. 이전 방식(NAS에서 빌드)으로 배포했다면 `$DEPLOY_DIR/src`는 삭제해도 된다.
 
 최초 관리자 계정은 NAS에서 `cd $DEPLOY_DIR && sudo docker compose -f compose.prod.yaml --env-file .env.production --env-file .env.deploy exec app npm run accounts -- create ...`로 생성한다. 계정 명령이 실패하면 앞에 `ACCOUNTS_DEBUG=1`을 붙여(`exec -e ACCOUNTS_DEBUG=1 app npm run accounts -- ...`) 오류 이름·메시지를 확인한다(비밀번호는 출력하지 않음). 스크립트 테스트: `node --test scripts/deploy.test.mjs`.
 

@@ -19,7 +19,7 @@ function fixture({ sudoPath = '' } = {}) {
   const stub = (dir, name, body) => { writeFileSync(join(root, dir, name), `#!/bin/sh\n${body}\n`); chmodSync(join(root, dir, name), 0o755); };
   stub('bin', 'ssh', 'case "$*" in *"-O exit"*) exit 0;; esac\nfor a; do last=$a; done\ncase "$last" in "uname -m") echo "${FAKE_ARCH:-x86_64}"; exit 0;; esac\necho "SSH $last" >> "$CALL_LOG"\nexec sh -c "$last"');
   stub('bin', 'sudo', `read pw; [ "$pw" = secret-pw ] || exit 9\nshift 3\nexec ${sudoPath ? `env -i PATH=${sudoPath} CALL_LOG="$CALL_LOG" APP_TAG="$APP_TAG"` : ''} "$@"`);
-  const docker = 'echo "docker $*" >> "$CALL_LOG"\ncase "$1" in buildx|load) cat >/dev/null;; save) echo image-bytes;; esac';
+  const docker = 'echo "docker $*" >> "$CALL_LOG"\ncase "$1" in buildx|load) cat >/dev/null;; save) echo image-bytes;; esac\ncase "$*" in *"ps --status running"*) printf "app\\n${FAKE_RUNNING:-hudy-sync}\\n";; esac';
   stub('bin', 'docker', docker);
   stub('opt', 'docker', docker);
   return {
@@ -107,6 +107,28 @@ test('uses DEPLOY_DOCKER when docker is not on the restricted sudo PATH', () => 
     const result = f.run({ DEPLOY_DOCKER: join(f.root, 'opt/docker') });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(f.calls(), /db:migrate/);
+  } finally { f.cleanup(); }
+});
+
+test('starts hudy-sync only when HUDY_API_KEY is set, and fails if the worker is not running', () => {
+  const f = fixture();
+  try {
+    // 키 없음: app·cloudflared만
+    const without = f.run();
+    assert.equal(without.status, 0, without.stdout + without.stderr);
+    assert.match(f.calls(), /^docker compose .* up -d app cloudflared$/m);
+    assert.doesNotMatch(f.calls(), /^docker compose .*--profile hudy up/m);
+    assert.match(without.stdout + without.stderr, /HUDY_API_KEY 미설정/);
+    // 키 있음: hudy-sync 포함
+    writeFileSync(join(f.root, 'calls'), '');
+    writeFileSync(join(f.root, 'nas/.env.production'), 'HUDY_API_KEY=abc\n');
+    assert.equal(f.run().status, 0);
+    assert.match(f.calls(), /^docker compose .*--profile hudy up -d app cloudflared hudy-sync$/m);
+    // worker가 기동 후 실행 중이 아니면 배포 실패
+    writeFileSync(join(f.root, 'calls'), '');
+    const crashed = f.run({ FAKE_RUNNING: 'other' });
+    assert.notEqual(crashed.status, 0);
+    assert.match(f.calls(), /^docker compose .*logs --tail 50 hudy-sync$/m);
   } finally { f.cleanup(); }
 });
 

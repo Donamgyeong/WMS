@@ -83,12 +83,24 @@ echo '[4/5] DB 기동 및 마이그레이션'
 run_docker '$C up -d --wait --wait-timeout 120 db && $C run --rm -T --no-deps app npm run db:migrate'
 
 echo '[5/5] 앱·터널 기동 및 상태 확인'
-run_docker '$C up -d app cloudflared
+# HUDY_API_KEY가 있으면 hudy-sync worker도 기동한다(없으면 worker가 즉시 종료·재시작을 반복하므로 건너뜀).
+run_docker 'if grep -Eq "^[[:space:]]*HUDY_API_KEY=[^[:space:]]" .env.production; then
+  hudy=1; $C --profile hudy up -d app cloudflared hudy-sync
+else
+  hudy=0; echo "HUDY_API_KEY 미설정: hudy-sync를 건너뜁니다."; $C up -d app cloudflared
+fi
+ok=0
 for i in $(seq 1 30); do
-  $C exec -T app node -e "fetch(\"http://localhost:3000/api/health\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" && exit 0
+  if $C exec -T app node -e "fetch(\"http://localhost:3000/api/health\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then ok=1; break; fi
   sleep 4
 done
+if [ "$ok" = 1 ] && [ "$hudy" = 1 ]; then
+  sleep 5
+  $C --profile hudy ps --status running --services | grep -qx hudy-sync || ok=0
+fi
+[ "$ok" = 1 ] && exit 0
 $C logs --tail 50 app
+if [ "$hudy" = 1 ]; then $C --profile hudy logs --tail 50 hudy-sync; fi
 exit 1'
 
 echo "배포 완료($image). 관리자 계정 생성은 README의 NAS 배포 절을 참고한다(docker 명령 앞에 sudo 필요)."

@@ -53,10 +53,10 @@ async function main() {
 }
 main().catch((error: unknown) => {
   console.error("계정 작업에 실패했습니다. 입력·권한·중복 계정·DB 연결을 확인하세요.");
-  // 원인 확인용. 요청 본문(비밀번호)이 섞이지 않도록 이름·메시지·코드만 출력한다.
+  // 원인 확인용. DB 오류 메시지는 둘째 줄부터 `params:`로 바인딩 값(비밀번호 해시 포함 가능)을 담으므로 첫 줄만 출력한다.
   if (process.env.ACCOUNTS_DEBUG === "1" && error instanceof Error) {
-    const code = (error as { code?: unknown }).code;
-    console.error(`[ACCOUNTS_DEBUG] ${error.name}: ${error.message}${code ? ` (code=${String(code)})` : ""}`);
+    const code = (error as { code?: unknown; cause?: { code?: unknown } }).code ?? (error as { cause?: { code?: unknown } }).cause?.code;
+    console.error(`[ACCOUNTS_DEBUG] ${error.name}: ${error.message.split("\n")[0]}${code ? ` (code=${String(code)})` : ""}`);
   }
   process.exitCode = 1;
 });

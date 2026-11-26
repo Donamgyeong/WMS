@@ -11,3 +11,10 @@ it.each<Action>(["department.save", "employee.create", "employee.save", "workpla
   expect(html).toContain("편집 정보를 불러오는 중입니다.");
   expect(html).not.toContain("aria-pressed");
 });
+
+it("휴무 요일 필드는 값이 없으면 토·일, 비어 있으면 휴무 없음으로 해석한다", async () => {
+  const { restWeekdayValues } = await import("./editor");
+  expect(restWeekdayValues(undefined)).toEqual([0, 6]);
+  expect(restWeekdayValues("1,6")).toEqual([1, 6]);
+  expect(restWeekdayValues("")).toEqual([]);
+});

@@ -12,3 +12,11 @@ it("기본 근무 규칙과 배율을 명시적으로 등록하고 검증한다"
   expect(parseBasePolicy({ dailyWorkMinutes: "420", overtimeMultiplier: "1.7" })).toMatchObject({ dailyWorkMinutes: 420, overtimeMultiplier: "1.7", breakMinutes: 60 });
   expect(() => parseBasePolicy({ clockInFrom: "25:00" })).toThrow(); expect(() => parseBasePolicy({ regularMultiplier: "0" })).toThrow(); expect(() => parseBasePolicy({ dailyWorkMinutes: -1 })).toThrow();
 });
+
+it("휴무 요일은 생략하면 토·일이고 지정하면 정렬·중복 제거한다", () => {
+  expect(parseSettings(undefined).restWeekdays).toEqual([0, 6]);
+  expect(parseSettings({}).restWeekdays).toEqual([0, 6]);
+  expect(parseSettings({ restWeekdays: [6, 1, 1] }).restWeekdays).toEqual([1, 6]);
+  expect(parseSettings({ restWeekdays: [] }).restWeekdays).toEqual([]);
+});
+it.each<unknown>([[0, 1, 2, 3, 4, 5, 6], [7], [-1], [1.5], "0,6"])("잘못된 휴무 요일을 거부한다 %j", v => expect(() => parseSettings({ restWeekdays: v })).toThrow());

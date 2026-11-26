@@ -252,3 +252,13 @@ it("소급 미리보기 후 구간 안만 교체하고 이전 정책을 복원�
   const rows = (await getConfiguration(db,admin)).assignments.filter(a => a.employeeId === "employee").sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom));
   expect(rows.map(a=>[a.workPolicyId,a.effectiveFrom,a.effectiveTo])).toEqual([["standard","2020-01-01","2024-11-04"],["retro","2024-11-04","2024-11-09"],["standard","2024-11-09",null]]);
 });
+
+it("종료일 없이 소급 배정하면 이후 기존 배정을 모두 대체하고 무기한 적용한다", async () => {
+  await pool.query("INSERT INTO work_policies(id,name,version,effective_from) VALUES('retro-open','무기한 정책',1,'2020-01-01')");
+  const input = {action:"policy.assign",employeeIds:["employee"],workPolicyId:"retro-open",effectiveFrom:"2024-11-04",reason:"정책 적용 누락"};
+  const result = await change({...input,preview:true});
+  if (!("preview" in result) || !result.preview) throw new Error("미리보기 누락");
+  await change({...input,review:result.preview.revision});
+  const rows = (await getConfiguration(db,admin)).assignments.filter(a => a.employeeId === "employee").sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom));
+  expect(rows.map(a=>[a.workPolicyId,a.effectiveFrom,a.effectiveTo])).toEqual([["standard","2020-01-01","2024-11-04"],["retro-open","2024-11-04",null]]);
+});

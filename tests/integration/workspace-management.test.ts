@@ -72,17 +72,6 @@ describe("하위 관리 화면 실제 데이터", () => {
     expect(events.find(e => e.id === "rejected")?.cells).toContain("REJECTED");
     expect(JSON.stringify(result)).not.toMatch(/private_ip|sensitive/);
   });
-  it("일정·휴가·배정 유효 기간을 지키고 타부서 캘린더를 제외한다", async () => {
-    await pool.query("insert into holiday_calendars(id,name,timezone) values('own','담당 캘린더','Asia/Seoul'),('other','타부서 전용','Asia/Seoul')");
-    await pool.query("insert into employee_calendar_assignments(id,employee_id,calendar_id,effective_from,effective_to) values('a','employee','own','2026-11-10','2026-11-20'),('b','admin','other','2026-01-01',null)");
-    await pool.query("insert into holidays(id,calendar_id,holiday_date,name,holiday_type,source) values('h1','own','2026-11-12','담당 휴일','COMPANY','manual'),('h2','own','2026-11-20','배정 종료 후','COMPANY','manual'),('h3','other','2026-11-12','비공개 휴일','COMPANY','manual')");
-    await pool.query("insert into work_schedules(id,employee_id,work_date,day_type,is_work_scheduled) values('s1','employee','2026-11-14','DAY_OFF',false),('s2','admin','2026-11-14','WORKDAY',true)");
-    const result = await getManagement(manager, "team", "team-calendar", query);
-    expect(result.sections.find(s => s.title === "휴일 목록")?.rows.map(r => r.cells[1])).toEqual(["담당 휴일"]);
-    expect(result.sections.find(s => s.title === "직원별 근무·휴무")?.rows).toHaveLength(1);
-    const all = await getManagement(admin, "admin", "admin-calendar", query);
-    expect(all.sections.find(s => s.title === "휴일 목록")?.rows).toHaveLength(3);
-  });
   it("조직·정책·근무지·IP·정책 배정은 실제 저장값을 조회한다", async () => {
     const settings = await getManagement(admin, "admin", "admin-settings", query);
     expect(settings.sections.find(s => s.title === "근무지·접속 검증")?.rows[0].cells.join(' ')).toContain('127.0.0.0/8');

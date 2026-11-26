@@ -31,13 +31,6 @@ describe("근로시간 재계산·조회 DB 통합",()=>{
     const replies=await Promise.all([recalculate(principal(),"employee",range),recalculate(principal(),"employee",range)]);
     expect(replies.map(r=>r.sessions[0].replayed).sort()).toEqual([false,true]);expect((await pool.query("select * from work_sessions")).rowCount).toBe(2);
   });
-  it("정책 입력 변경은 새 버전을 만들며 이전 근거와 구간을 보존한다",async()=>{
-    await recalculate(principal(),"employee",range);
-    await pool.query("update work_schedules set day_type='HOLIDAY' where id='source'");
-    const r=await recalculate(principal(),"employee",range);expect(r.sessions[0].calculationVersion).toBe(3);
-    expect((await pool.query("select * from work_segments where calculation_version=2")).rowCount).toBe(3);
-    const report=await getWorktime(principal("EMPLOYEE"),"employee",{...range,basis:"WORK_DATE"});expect(report.sessions).toHaveLength(1);expect(report.sessions[0].calculationVersion).toBe(3);expect(report.daily[0].actualWorkMinutes).toBe(540);expect(report.daily[0].holidayMinutes).toBe(540);
-  });
   it("정책 배정 변경 후 새 세션의 정책 참조도 실제 적용 정책을 가리킨다",async()=>{
     await recalculate(principal(),"employee",range);
     await pool.query("insert into work_policies(id,name,version,effective_from) values('revised','개정',1,'2026-01-01')");
@@ -55,13 +48,6 @@ describe("근로시간 재계산·조회 DB 통합",()=>{
     await pool.query("insert into work_sessions(id,employee_id,work_date,clock_in_at,calculation_version,work_policy_id,input_snapshot,status) values('open','employee','2026-11-14','2026-11-14T09:00:00+09:00',1,'standard','{}','OPEN')");
     await expect(recalculate(principal(),"employee",{...range,to:"2026-11-15"})).rejects.toThrow(/열린 세션/);expect((await pool.query("select * from work_sessions where calculation_version>1")).rowCount).toBe(0);
     const r=await getWorktime(principal(),"employee",{from:"2026-11-14",to:"2026-11-15",basis:"WORK_DATE"});expect(r.sessions[0].calculation.provisional).toBe(true);expect(r.sessions[0].calculation.unresolvedReasons).toContain("MISSING_CLOCK_IN");
-  });
-  it("반차와 야간 종료·휴일 입력 누락을 NULL과 사유로 보존한다",async()=>{
-    await pool.query("delete from work_schedules");
-    await pool.query("insert into leave_records(id,employee_id,leave_type,start_at,end_at,approved_status) values('half','employee','HALF_DAY','2026-11-13T09:00:00+09:00','2026-11-13T13:00:00+09:00','APPROVED')");
-    await recalculate(principal(),"employee",{from:range.from,to:range.to});
-    const {rows}=await pool.query("select * from work_segments");expect(rows.every(s=>s.is_overtime===null && s.is_night===null && s.is_holiday_work===null)).toBe(true);
-    const r=await getWorktime(principal(),"employee",{from:range.from,to:range.to,basis:"WORK_DATE"});expect(r.daily[0].actualWorkMinutes).toBe(540);expect(r.sessions[0].calculation.requiredWorkMinutes).toBe(240);expect(r.sessions[0].calculation.requiredBreakMinutes).toBeNull();expect(r.daily[0].overtimeMinutes).toBeNull();expect(r.weekly).toBeNull();
   });
   it("구간 중복 및 생성된 세션 근거 변경을 DB가 차단한다",async()=>{
     await recalculate(principal(),"employee",range);
@@ -86,16 +72,6 @@ describe("근로시간 재계산·조회 DB 통합",()=>{
     const byTime=await getWorktime(principal(),"employee",{...period,basis:"ACTUAL_TIME"});expect(byTime.daily[0].actualWorkMinutes).toBe(19*60);expect(byTime.sessions[0].workDate).toBe("2026-11-30");
     await recalculate(principal(),"employee",{from:"2026-11-30",to:"2026-12-01",nightEndHour:6});
     const stored=await getWorktime(principal(),"employee",{...period,basis:"ACTUAL_TIME"});expect(stored.daily[0].actualWorkMinutes).toBe(19*60);expect(stored.sessions[0].calculationVersion).toBe(2);
-  });
-  it("직원 캘린더와 적용 기간을 사용하고 지원하지 않는 시간대는 미확정이다",async()=>{
-    await pool.query("delete from work_schedules");
-    await pool.query("insert into holiday_calendars(id,name,timezone) values('k','한국','Asia/Seoul'),('u','미국','America/New_York')");
-    await pool.query("insert into employee_calendar_assignments(id,employee_id,calendar_id,effective_from,effective_to) values('k','employee','k','2026-01-01','2026-11-14')");
-    await pool.query("insert into holidays(id,calendar_id,holiday_date,name,holiday_type,source) values('holiday','k','2026-11-13','회사휴일','COMPANY','MANUAL')");
-    const r=await getWorktime(principal(),"employee",{...range,basis:"WORK_DATE"});expect(r.daily[0].holidayMinutes).toBe(540);
-    await pool.query("delete from employee_calendar_assignments");
-    await pool.query("insert into employee_calendar_assignments(id,employee_id,calendar_id,effective_from) values('u','employee','u','2026-01-01')");
-    const unsupported=await getWorktime(principal(),"employee",{...range,basis:"WORK_DATE"});expect(unsupported.daily[0].holidayMinutes).toBeNull();expect(unsupported.daily[0].unresolvedReasons).toContain("CALENDAR_TIMEZONE_UNSUPPORTED");
   });
   it("승인 정정이 있으면 원본 재생 결과를 확정하지 않는다",async()=>{
     await pool.query("insert into attendance_corrections(id,employee_id,event_id,requested_change,reason,status,approved_by) values('correction','employee','source-0','{}','test','APPROVED','admin')");

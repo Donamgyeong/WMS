@@ -1,5 +1,6 @@
 "use client";
 import { TimeBars, dailyTotals } from "@/modules/workspace/time-bars";
+import { leaveLabel } from "@/modules/policy/leave";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { getPersonalCalendar } from "./service";
@@ -103,7 +104,7 @@ export function PersonalView({ mode, initial, focusDetail = false }: { mode: "ca
               </span>
               <span id={`day-description-${day}`} className={styles.visuallyHidden}>
                 {[schedule ? types[schedule.dayType] : "일정 미등록", ...holidays.map(h => h.name),
-                  ...leaves.map(l => `${l.leaveType === "HALF_DAY" ? "반차" : "휴가"} ${leaveStatuses[l.approvedStatus]}`),
+                  ...leaves.map(l => `${leaveLabel(l.leaveType, l.leavePart)} ${leaveStatuses[l.approvedStatus]}`),
                   worked ? "근태 기록 있음" : ""].filter(Boolean).join(" · ")}
               </span>
             </button>;
@@ -138,7 +139,7 @@ export function PersonalView({ mode, initial, focusDetail = false }: { mode: "ca
             <p>{({ PUBLIC: "공휴일", SUBSTITUTE: "대체공휴일", COMPANY: "회사 휴일" })[h.holidayType]} · {h.isPaid === null ? "유급 여부 미정" : h.isPaid ? "유급" : "무급"} · {sourceLabel(h.source)}</p>
           </details>)}
           {leaves.map(l => <details key={l.id}>
-            <summary>{l.leaveType === "HALF_DAY" ? "반차" : "휴가"} · {leaveStatuses[l.approvedStatus]}</summary>
+            <summary>{leaveLabel(l.leaveType, l.leavePart)} · {leaveStatuses[l.approvedStatus]}</summary>
             <p>{at(l.startAt)} ~ {at(l.endAt)} (종료 시각 제외)</p>
           </details>)}
         </>}

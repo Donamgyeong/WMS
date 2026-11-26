@@ -20,6 +20,8 @@ const labels: Record<string, string> = {
   OVERTIME_APPROVAL_UNDECIDED: "연장근무 승인 정책을 등록하세요.",
   HALF_DAY_OVERTIME: "반차일 연장 기준 또는 휴가 유형을 확인하세요.",
   HALF_DAY_BREAK: "반차 휴게 정책 또는 휴가 유형을 확인하세요.",
+  QUARTER_DAY_OVERTIME: "반반차일 연장 기준 또는 휴가 유형을 확인하세요.",
+  QUARTER_DAY_BREAK: "반반차 휴게 정책 또는 휴가 유형을 확인하세요.",
   BREAK_REQUIREMENT_UNMET: "기록된 휴게시간이 의무 휴게시간보다 짧습니다.",
   WORK_REQUIREMENT_UNMET: "기록된 실근로시간이 의무 실근로시간보다 짧습니다.",
   POLICY_BOUNDARY_OR_MISSING: "근로 중 정책 변경 또는 적용 정책 누락을 확인하세요.",

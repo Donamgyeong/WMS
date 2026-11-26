@@ -1,4 +1,5 @@
 import "server-only";
+import { leaveLabel } from "@/modules/policy/leave";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { workSessions, workSchedules, leaveRecords, holidays } from "@/db/schema";
@@ -22,7 +23,7 @@ export async function getDashboard(principal: Principal): Promise<DashboardData>
   const labels = { WORKDAY: "근무일", DAY_OFF: "휴무일", HOLIDAY: "휴일" };
   const upcoming = [
     ...schedules.map(s => ({ id: `schedule-${s.id}`, date: s.workDate, label: `${labels[s.dayType]} · ${s.isWorkScheduled ? "근무 예정" : "근무 예정 없음"}` })),
-    ...leaves.map(l => ({ id: `leave-${l.id}`, date: workDate(l.startAt) < range.today ? range.today : workDate(l.startAt), label: `${l.leaveType === "HALF_DAY" ? "반차" : "휴가"} · 승인됨 (${workDate(l.startAt)}~${workDate(new Date(l.endAt.getTime() - 1))})` })),
+    ...leaves.map(l => ({ id: `leave-${l.id}`, date: workDate(l.startAt) < range.today ? range.today : workDate(l.startAt), label: `${leaveLabel(l.leaveType, l.leavePart)} · 승인됨 (${workDate(l.startAt)}~${workDate(new Date(l.endAt.getTime() - 1))})` })),
     ...new Map(calendarDays.map(h => [h.id, { ...h, id: `holiday-${h.id}`, label: `휴일 · ${h.label}` }])).values(),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   return { today: range.today, from: range.from, to: range.to, asOf: report.asOf.toISOString(), daily: report.daily.map(d => ({ date: d.key, minutes: d.actualWorkMinutes })), totalMinutes: report.daily.reduce((n, d) => n + d.actualWorkMinutes, 0), provisional: report.sessions.some(s => s.calculation.provisional), missing, upcoming };

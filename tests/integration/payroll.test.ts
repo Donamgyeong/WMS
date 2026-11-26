@@ -99,6 +99,17 @@ it("반차 기준·휴게 설정을 근로 계산에 실제로 적용한다", as
   await pool.query("INSERT INTO leave_records(id,employee_id,leave_type,start_at,end_at,approved_status) VALUES('half','employee','HALF_DAY','2026-11-13T09:00:00+09:00','2026-11-13T13:00:00+09:00','APPROVED')");
   const r = await runPayroll(db, admin, "employee", "2026-11"); expect(r.calculation.regularMinutes).toBe("240"); expect(r.calculation.overtimeMinutes).toBe("360"); expect(r.calculation.status).toBe("CALCULATED");
 });
+it("반반차는 실근로 6시간 기준으로 연장을 계산하고 시간대 없이는 저장되지 않는다", async () => {
+  await pool.query("UPDATE work_policies SET settings=$1::jsonb", [JSON.stringify({ ...payrollSettings, quarterDayOvertime: "AFTER_SIX_HOURS" })]);
+  await expect(pool.query("INSERT INTO leave_records(id,employee_id,leave_type,start_at,end_at,approved_status) VALUES('q0','employee','QUARTER_DAY','2026-11-13T09:00:00+09:00','2026-11-13T11:00:00+09:00','APPROVED')")).rejects.toThrow("leave_part_required");
+  await pool.query("INSERT INTO leave_records(id,employee_id,leave_type,leave_part,start_at,end_at,approved_status) VALUES('q1','employee','QUARTER_DAY','AM','2026-11-13T09:00:00+09:00','2026-11-13T11:00:00+09:00','APPROVED')");
+  const r = await runPayroll(db, admin, "employee", "2026-11"); expect(r.calculation.regularMinutes).toBe("360"); expect(r.calculation.overtimeMinutes).toBe("240");
+});
+it("반반차 연장 기준이 미정이면 확정하지 않고 사유를 남긴다", async () => {
+  await pool.query("UPDATE work_policies SET settings=$1::jsonb", [JSON.stringify({ ...payrollSettings, quarterDayOvertime: "UNDECIDED" })]);
+  await pool.query("INSERT INTO leave_records(id,employee_id,leave_type,leave_part,start_at,end_at,approved_status) VALUES('q2','employee','QUARTER_DAY','PM','2026-11-13T15:00:00+09:00','2026-11-13T17:00:00+09:00','APPROVED')");
+  const r = await runPayroll(db, admin, "employee", "2026-11"); expect(r.calculation.status).not.toBe("CALCULATED"); expect(JSON.stringify(r.calculation.unresolvedReasons)).toContain("QUARTER_DAY_OVERTIME");
+});
 it("계약 변경은 한도를 두 번 배정하지 않고 미확정으로 보존한다", async () => {
   await pool.query("UPDATE payroll.compensation_contracts SET effective_to='2026-11-15' WHERE id='contract'");
   await pool.query("INSERT INTO payroll.compensation_contracts(id,employee_id,effective_from,hourly_rate,fixed_overtime_allowance) VALUES('contract2','employee','2026-11-15',20000,20000)");

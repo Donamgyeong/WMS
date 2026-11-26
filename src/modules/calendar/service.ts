@@ -104,6 +104,6 @@ export async function getPersonalCalendar(p: Principal, range: { from: string; t
     const dayType = commonDay(date, holidays);
     schedules.push({ id: `common-${date}`, employeeId: p.employeeId, workDate: date, dayType, isWorkScheduled: dayType === "WORKDAY", requiredWorkMinutes: dayType === "WORKDAY" ? null : 0, holidayId: holidays.find(h => h.holidayDate === date)?.id ?? null });
   }
-  const leaves = await db.select({ id: s.leaveRecords.id, leaveType: s.leaveRecords.leaveType, startAt: s.leaveRecords.startAt, endAt: s.leaveRecords.endAt, approvedStatus: s.leaveRecords.approvedStatus }).from(s.leaveRecords).where(and(eq(s.leaveRecords.employeeId, p.employeeId), sql`${s.leaveRecords.startAt} < ${midnight(range.to)} and ${s.leaveRecords.endAt} > ${midnight(range.from)}`));
+  const leaves = await db.select({ id: s.leaveRecords.id, leaveType: s.leaveRecords.leaveType, leavePart: s.leaveRecords.leavePart, startAt: s.leaveRecords.startAt, endAt: s.leaveRecords.endAt, approvedStatus: s.leaveRecords.approvedStatus }).from(s.leaveRecords).where(and(eq(s.leaveRecords.employeeId, p.employeeId), sql`${s.leaveRecords.startAt} < ${midnight(range.to)} and ${s.leaveRecords.endAt} > ${midnight(range.from)}`));
   return { ...range, schedules, holidays, leaves, warnings: [] as string[] };
 }

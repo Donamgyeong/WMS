@@ -134,6 +134,13 @@
       "when": 1795157670866,
       "tag": "0018_manifest-exclude-admin",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795671327688,
+      "tag": "0019_quarter-day-leave",
+      "breakpoints": true
     }
   ]
 }

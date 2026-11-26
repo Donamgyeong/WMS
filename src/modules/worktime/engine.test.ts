@@ -37,6 +37,12 @@ describe("근로시간 계산 엔진", () => {
     const b = calculate({ events:[...e,...events(["BREAK_START", "2026-11-13T09:30:00"]).map(x => ({...x,id:"break"}))], asOf:at("2026-11-13T10:00:00"), days:[day()], nightEndHour:6 });
     expect(b.breakMinutes).toBe(30); expect(b.actualWorkMinutes).toBe(30); expect(b.unresolvedReasons).toContain("OPEN_BREAK");
   });
+  it("반반차는 연장 기준이 미정이면 QUARTER_DAY 사유를 남기고 정해지면 연장을 판정한다", () => {
+    const quarter = (overtime: "UNDECIDED" | "AFTER_SIX_HOURS") => ({ halfDay: true, leaveKind: "QUARTER_DAY" as const, requiredMinutes: 360, requiredBreakMinutes: 30, overtimeThresholdMinutes: 360, settings: { quarterDayOvertime: overtime } as never });
+    const undecided = run(normal, [day(undefined, quarter("UNDECIDED"))]); expect(undecided.unresolvedReasons).toContain("QUARTER_DAY_OVERTIME"); expect(undecided.unresolvedReasons).not.toContain("HALF_DAY_OVERTIME");
+    const decided = run(normal, [day(undefined, quarter("AFTER_SIX_HOURS"))]); expect(decided.unresolvedReasons).not.toContain("QUARTER_DAY_OVERTIME"); expect(decided.segments.some(s => s.isOvertime === true)).toBe(true);
+    expect(run(normal, [day(undefined, { ...quarter("AFTER_SIX_HOURS"), requiredBreakMinutes: null })]).unresolvedReasons).toContain("QUARTER_DAY_BREAK");
+  });
   it("거부 이벤트를 제외하고 밀리초를 보존한다", () => {
     const r = run([...events(["CLOCK_IN", "2026-11-13T09:00:00.000"]), { ...normal[1], verificationStatus:"REJECTED" }, { ...events(["CLOCK_OUT", "2026-11-13T09:00:00.001"])[0], id:"end" }]);
     expect(r.actualWorkMinutes).toBe(1/60000);

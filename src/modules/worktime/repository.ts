@@ -25,12 +25,12 @@ export async function loadInput(tx: Tx, source: Pick<typeof workSessions.$inferS
   const end = events.at(-1)?.eventType === "CLOCK_OUT" ? events.at(-1)!.occurredAt : (source.clockOutAt ?? asOf);
   for (let day = source.workDate; midnight(day) <= end; day = dayAfter(day)) {
     const policy = assignments.filter(p => active(p.assignment, day) && active(p.policy, day));
-    const dayType = commonDay(day, calendarHolidays);
+    const settings = policy.length === 1 ? parseSettings(policy[0].policy.settings) : undefined;
+    const dayType = commonDay(day, calendarHolidays, settings?.restWeekdays);
     const holiday = dayType === "HOLIDAY";
     const dayLeaves = leaves.filter(l => l.startAt < midnight(dayAfter(day)) && l.endAt > midnight(day));
     const leave = dayLeaves.length > 0;
     const knownHalfDay = dayLeaves.length === 1 && dayLeaves[0].leaveType === "HALF_DAY";
-    const settings = policy.length === 1 ? parseSettings(policy[0].policy.settings) : undefined;
     days.push({ settings, halfDayPolicyEligible: knownHalfDay || !leave, date: day, policyId: policy.length === 1 ? policy[0].policy.id : null, policyVersion: policy.length === 1 ? policy[0].policy.version : null, requiredMinutes: (dayType !== "WORKDAY" ? 0 : null) ?? (policy.length === 1 ? (leave ? (knownHalfDay ? policy[0].policy.halfDayWorkMinutes : null) : policy[0].policy.dailyWorkMinutes) : null), requiredBreakMinutes: policy.length === 1 ? (leave ? (knownHalfDay ? settings?.halfDayBreakMinutes ?? null : null) : policy[0].policy.breakMinutes) : null, overtimeThresholdMinutes: policy.length === 1 ? (knownHalfDay && settings?.halfDayOvertime === "AFTER_FOUR_HOURS" ? policy[0].policy.halfDayWorkMinutes : policy[0].policy.dailyWorkMinutes) : null, holiday, halfDay: leave });
   }
   return { events, asOf: end, days, evidence: { assignments, calendars, calendarHolidays, schedules, leaves, approvedRequests, originalEvents, corrections: corrections.filter(c => events.some(e => e.id === c.eventId)) } };

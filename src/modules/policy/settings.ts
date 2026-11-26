@@ -25,8 +25,11 @@ export const decimalSettings = {
   holidayMultiplier: "휴일 배율 (기본 1 포함, 빈칸 미정)",
   nightPremium: "비연장 야간 가산 배율 (빈칸 미정)",
 } as const;
-export type PolicySettings = { [K in keyof typeof choices]: keyof (typeof choices)[K]["options"] } & { [K in keyof typeof numberSettings]: number | null } & { [K in keyof typeof decimalSettings]: string | null };
-export const defaultSettings = Object.fromEntries([...Object.keys(choices).map(k => [k, "UNDECIDED"]), ...Object.keys(numberSettings).map(k => [k, null]), ...Object.keys(decimalSettings).map(k => [k, null])]) as PolicySettings;
+export type PolicySettings = { [K in keyof typeof choices]: keyof (typeof choices)[K]["options"] } & { [K in keyof typeof numberSettings]: number | null } & { [K in keyof typeof decimalSettings]: string | null } & { restWeekdays: number[] };
+/** 휴무 요일(0=일요일~6=토요일). 기존 정책에는 값이 없으므로 종전 규칙인 토·일을 기본으로 한다. */
+export const DEFAULT_REST_WEEKDAYS: readonly number[] = [0, 6];
+export const weekdayLabels = ["일", "월", "화", "수", "목", "금", "토"] as const;
+export const defaultSettings = { ...Object.fromEntries([...Object.keys(choices).map(k => [k, "UNDECIDED"]), ...Object.keys(numberSettings).map(k => [k, null]), ...Object.keys(decimalSettings).map(k => [k, null])]), restWeekdays: [...DEFAULT_REST_WEEKDAYS] } as PolicySettings;
 export class PolicySettingsError extends Error {}
 export function parseSettings(input: unknown): PolicySettings {
   if (input === undefined) return { ...defaultSettings };
@@ -36,6 +39,9 @@ export function parseSettings(input: unknown): PolicySettings {
   for (const key of Object.keys(raw)) {
     if (!Object.hasOwn(defaultSettings, key)) throw new PolicySettingsError(`알 수 없는 정책: ${key}`);
   }
+  const rest = raw.restWeekdays ?? [...DEFAULT_REST_WEEKDAYS];
+  if (!Array.isArray(rest) || rest.length > 6 || rest.some(d => !Number.isInteger(d) || d < 0 || d > 6)) throw new PolicySettingsError("휴무 요일을 확인하세요. 모든 요일을 휴무로 지정할 수 없습니다.");
+  result.restWeekdays = [...new Set(rest as number[])].sort((a, b) => a - b);
   for (const [key, definition] of Object.entries(choices)) {
     const value = raw[key] ?? "UNDECIDED";
     if (typeof value !== "string" || !Object.hasOwn(definition.options, value)) throw new PolicySettingsError(`${definition.label}을 확인하세요.`);

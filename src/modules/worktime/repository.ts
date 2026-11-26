@@ -6,6 +6,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { attendanceEvents, attendanceCorrections, employeePolicyAssignments, workPolicies, holidayCalendars, holidays, workSchedules, leaveRecords, workSessions } from "@/db/schema";
 import { dayAfter, midnight, type DayContext } from "./engine";
+import { partialLeaveKind, partialLeaveRules } from "@/modules/policy/leave";
 import { COMMON_CALENDAR_ID, commonDay } from "@/modules/calendar/common";
 export type Db = ReturnType<typeof getDb>;
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -30,8 +31,9 @@ export async function loadInput(tx: Tx, source: Pick<typeof workSessions.$inferS
     const holiday = dayType === "HOLIDAY";
     const dayLeaves = leaves.filter(l => l.startAt < midnight(dayAfter(day)) && l.endAt > midnight(day));
     const leave = dayLeaves.length > 0;
-    const knownHalfDay = dayLeaves.length === 1 && dayLeaves[0].leaveType === "HALF_DAY";
-    days.push({ settings, halfDayPolicyEligible: knownHalfDay || !leave, date: day, policyId: policy.length === 1 ? policy[0].policy.id : null, policyVersion: policy.length === 1 ? policy[0].policy.version : null, requiredMinutes: (dayType !== "WORKDAY" ? 0 : null) ?? (policy.length === 1 ? (leave ? (knownHalfDay ? policy[0].policy.halfDayWorkMinutes : null) : policy[0].policy.dailyWorkMinutes) : null), requiredBreakMinutes: policy.length === 1 ? (leave ? (knownHalfDay ? settings?.halfDayBreakMinutes ?? null : null) : policy[0].policy.breakMinutes) : null, overtimeThresholdMinutes: policy.length === 1 ? (knownHalfDay && settings?.halfDayOvertime === "AFTER_FOUR_HOURS" ? policy[0].policy.halfDayWorkMinutes : policy[0].policy.dailyWorkMinutes) : null, holiday, halfDay: leave });
+    const partialKind = partialLeaveKind(dayLeaves);
+    const rules = partialKind && policy.length === 1 && settings ? partialLeaveRules(partialKind, policy[0].policy, settings) : undefined;
+    days.push({ settings, leaveKind: partialKind ?? undefined, halfDayPolicyEligible: Boolean(partialKind) || !leave, date: day, policyId: policy.length === 1 ? policy[0].policy.id : null, policyVersion: policy.length === 1 ? policy[0].policy.version : null, requiredMinutes: (dayType !== "WORKDAY" ? 0 : null) ?? (policy.length === 1 ? (leave ? (rules?.requiredMinutes ?? null) : policy[0].policy.dailyWorkMinutes) : null), requiredBreakMinutes: policy.length === 1 ? (leave ? (rules?.requiredBreakMinutes ?? null) : policy[0].policy.breakMinutes) : null, overtimeThresholdMinutes: policy.length === 1 ? (rules?.overtimeThresholdMinutes ?? policy[0].policy.dailyWorkMinutes) : null, holiday, halfDay: leave });
   }
   return { events, asOf: end, days, evidence: { assignments, calendars, calendarHolidays, schedules, leaves, approvedRequests, originalEvents, corrections: corrections.filter(c => events.some(e => e.id === c.eventId)) } };
 }

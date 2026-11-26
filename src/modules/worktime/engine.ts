@@ -10,7 +10,7 @@ export type Segment = {
 };
 export type DayContext = {
   date: string; policyId: string | null; policyVersion: number | null;
-  requiredMinutes: number | null; requiredBreakMinutes?: number | null; overtimeThresholdMinutes?: number | null; holiday: boolean | null; halfDay: boolean; halfDayPolicyEligible?: boolean; settings?: PolicySettings;
+  requiredMinutes: number | null; requiredBreakMinutes?: number | null; overtimeThresholdMinutes?: number | null; holiday: boolean | null; halfDay: boolean; leaveKind?: "HALF_DAY" | "QUARTER_DAY"; halfDayPolicyEligible?: boolean; settings?: PolicySettings;
 };
 export type CalculationInput = {
   events: (Event & { verificationStatus?: string })[]; asOf: Date;
@@ -65,13 +65,15 @@ export function calculate(input: CalculationInput) {
       const issues: string[] = [];
       const samePolicy = origin?.policyId != null && context?.policyId === origin.policyId && context.policyVersion === origin.policyVersion;
       const halfDay = Boolean(origin?.halfDay || context?.halfDay);
-      const halfDayResolved = origin?.halfDayPolicyEligible !== false && context?.halfDayPolicyEligible !== false && origin?.settings !== undefined && origin.settings.halfDayOvertime !== "UNDECIDED";
+      const leavePrefix = (origin?.leaveKind ?? context?.leaveKind) === "QUARTER_DAY" ? "QUARTER_DAY" : "HALF_DAY";
+      const overtimeSetting = leavePrefix === "QUARTER_DAY" ? origin?.settings?.quarterDayOvertime : origin?.settings?.halfDayOvertime;
+      const halfDayResolved = origin?.halfDayPolicyEligible !== false && context?.halfDayPolicyEligible !== false && origin?.settings !== undefined && overtimeSetting !== "UNDECIDED";
       const threshold = origin?.overtimeThresholdMinutes === undefined ? origin?.requiredMinutes : origin.overtimeThresholdMinutes;
       let overtime: boolean | null = null;
       if (threshold == null || !samePolicy) issues.push("POLICY_BOUNDARY_OR_MISSING");
-      else if (halfDay && !halfDayResolved) issues.push("HALF_DAY_OVERTIME");
+      else if (halfDay && !halfDayResolved) issues.push(`${leavePrefix}_OVERTIME`);
       else overtime = accumulatedMs >= threshold * MINUTE;
-      if (halfDay && requiredBreakMinutes === null) issues.push("HALF_DAY_BREAK");
+      if (halfDay && requiredBreakMinutes === null) issues.push(`${leavePrefix}_BREAK`);
       if (context?.holiday == null) issues.push("HOLIDAY_CLASSIFICATION");
       const nightEndHour = input.nightEndHour ?? context?.settings?.nightEndHour ?? undefined;
       const hour = (cursor - startOfDay) / 3_600_000;

@@ -4,6 +4,7 @@ export const choices = {
   allowanceComparison: { label: "고정수당·산정수당 비교", options: { UNDECIDED: "미정", ENSURE_STATUTORY: "포괄 제외액과 산정수당 부족액 중 큰 금액 추가 지급" } },
   halfDayOvertime: { label: "반차일 연장 기준", options: { UNDECIDED: "미정", AFTER_FOUR_HOURS: "반차 의무 실근로 초과 (기본 4시간)", AFTER_EIGHT_HOURS: "일 기본 실근로 초과 (기본 8시간)" } },
   overtimeApproval: { label: "연장근무 승인", options: { UNDECIDED: "미정", NOT_REQUIRED: "별도 승인 없이 실제 연장 반영", REQUIRED: "승인 필요 (승인 기능 연결 전 확정 보류)" } },
+  quarterDayOvertime: { label: "반반차일 연장 기준", options: { UNDECIDED: "미정", AFTER_SIX_HOURS: "반반차 의무 실근로 초과 (기본 6시간)", AFTER_EIGHT_HOURS: "일 기본 실근로 초과 (기본 8시간)" } },
   holidayInclusion: { label: "휴일 연장 포괄 포함", options: { UNDECIDED: "미정", INCLUDE: "포괄 포함", EXCLUDE: "포괄 제외" } },
   holidayCombination: { label: "휴일 배율 적용 방식", options: { UNDECIDED: "미정", ADD_PREMIUM: "일반·연장 배율에 (휴일 배율−1) 가산" } },
   nonOvertimeNight: { label: "연장이 아닌 야간근로", options: { UNDECIDED: "미정", BASE_ONLY: "기본 배율 적용", ADD_PREMIUM: "기본 배율에 야간 가산 배율 추가" } },
@@ -18,6 +19,7 @@ export const choices = {
 export const numberSettings = {
   nightEndHour: { label: "야간 종료 시각 (0~22시, 빈칸 미정)", min: 0, max: 22 },
   halfDayBreakMinutes: { label: "반차 휴게시간 (분, 빈칸 미정)", min: 0, max: 1440 },
+  quarterDayBreakMinutes: { label: "반반차 휴게시간 (분, 기본 30, 빈칸 미정)", min: 0, max: 1440 },
   weekStartsOn: { label: "주 시작일 (0=일요일, 1=월요일, 빈칸 미정)", min: 0, max: 6 },
   weeklyAlertMinutes: { label: "주간 경보 기준 (분, 빈칸 미정)", min: 1, max: 10080 },
 } as const;
@@ -29,7 +31,9 @@ export type PolicySettings = { [K in keyof typeof choices]: keyof (typeof choice
 /** 휴무 요일(0=일요일~6=토요일). 기존 정책에는 값이 없으므로 종전 규칙인 토·일을 기본으로 한다. */
 export const DEFAULT_REST_WEEKDAYS: readonly number[] = [0, 6];
 export const weekdayLabels = ["일", "월", "화", "수", "목", "금", "토"] as const;
-export const defaultSettings = { ...Object.fromEntries([...Object.keys(choices).map(k => [k, "UNDECIDED"]), ...Object.keys(numberSettings).map(k => [k, null]), ...Object.keys(decimalSettings).map(k => [k, null])]), restWeekdays: [...DEFAULT_REST_WEEKDAYS] } as PolicySettings;
+/** 값이 생략된 숫자 설정의 기본값. 빈 문자열·null을 명시하면 미정이다. */
+const numberDefaults: Partial<Record<keyof typeof numberSettings, number>> = { quarterDayBreakMinutes: 30 };
+export const defaultSettings = { ...Object.fromEntries([...Object.keys(choices).map(k => [k, "UNDECIDED"]), ...Object.keys(numberSettings).map(k => [k, numberDefaults[k as keyof typeof numberSettings] ?? null]), ...Object.keys(decimalSettings).map(k => [k, null])]), restWeekdays: [...DEFAULT_REST_WEEKDAYS] } as PolicySettings;
 export class PolicySettingsError extends Error {}
 export function parseSettings(input: unknown): PolicySettings {
   if (input === undefined) return { ...defaultSettings };
@@ -49,6 +53,7 @@ export function parseSettings(input: unknown): PolicySettings {
   }
   for (const [key, definition] of Object.entries(numberSettings)) {
     const value = raw[key];
+    if (value === undefined && key in numberDefaults) { result[key] = numberDefaults[key as keyof typeof numberDefaults]; continue; }
     if (value == null || value === "") { result[key] = null; continue; }
     const n = typeof value === "number" || typeof value === "string" && /^\d+$/.test(value) ? Number(value) : NaN;
     if (!Number.isInteger(n) || n < definition.min || n > definition.max) throw new PolicySettingsError(`${definition.label}을 확인하세요.`);
@@ -71,6 +76,7 @@ export const basePolicyFields = {
   dailyWorkMinutes: { label: "일 기본 실근로 (분)", default: "480", type: "number" },
   breakMinutes: { label: "기본 휴게 (분)", default: "60", type: "number" },
   halfDayWorkMinutes: { label: "반차 실근로 (분)", default: "240", type: "number" },
+  quarterDayWorkMinutes: { label: "반반차 실근로 (분)", default: "360", type: "number" },
   regularMultiplier: { label: "기본 임금 배율", default: "1.0", type: "text" },
   overtimeMultiplier: { label: "일반 연장 배율", default: "1.5", type: "text" },
   nightOvertimeMultiplier: { label: "야간 연장 배율", default: "2.0", type: "text" },
@@ -81,7 +87,7 @@ export function parseBasePolicy(raw: Record<string, unknown>) {
     if (typeof v !== "string" || !/^([01]\d|2[0-3]):[0-5]\d(:00)?$/.test(v)) throw new PolicySettingsError("출근 시각을 확인하세요.");
     return v.slice(0, 5);
   };
-  const integer = (key: "dailyWorkMinutes" | "breakMinutes" | "halfDayWorkMinutes") => {
+  const integer = (key: "dailyWorkMinutes" | "breakMinutes" | "halfDayWorkMinutes" | "quarterDayWorkMinutes") => {
     const v = raw[key] ?? basePolicyFields[key].default;
     if ((typeof v !== "number" && typeof v !== "string") || !/^\d+$/.test(String(v)) || Number(v) > 1440) throw new PolicySettingsError(`${basePolicyFields[key].label}을 확인하세요.`);
     return Number(v);
@@ -93,5 +99,5 @@ export function parseBasePolicy(raw: Record<string, unknown>) {
   };
   const from = clock("clockInFrom"), to = clock("clockInTo");
   if (from > to) throw new PolicySettingsError("출근 종료 시각은 시작 시각 이후여야 합니다.");
-  return { clockInFrom: from, clockInTo: to, dailyWorkMinutes: integer("dailyWorkMinutes"), breakMinutes: integer("breakMinutes"), halfDayWorkMinutes: integer("halfDayWorkMinutes"), regularMultiplier: multiplier("regularMultiplier"), overtimeMultiplier: multiplier("overtimeMultiplier"), nightOvertimeMultiplier: multiplier("nightOvertimeMultiplier") };
+  return { clockInFrom: from, clockInTo: to, dailyWorkMinutes: integer("dailyWorkMinutes"), breakMinutes: integer("breakMinutes"), halfDayWorkMinutes: integer("halfDayWorkMinutes"), quarterDayWorkMinutes: integer("quarterDayWorkMinutes"), regularMultiplier: multiplier("regularMultiplier"), overtimeMultiplier: multiplier("overtimeMultiplier"), nightOvertimeMultiplier: multiplier("nightOvertimeMultiplier") };
 }

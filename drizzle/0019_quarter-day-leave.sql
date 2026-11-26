@@ -1,0 +1,6 @@
+ALTER TABLE "work_policies" DROP CONSTRAINT "policy_values";--> statement-breakpoint
+ALTER TABLE "work_policies" ADD COLUMN "quarter_day_work_minutes" integer DEFAULT 360 NOT NULL;--> statement-breakpoint
+ALTER TABLE "leave_records" ADD COLUMN "leave_part" text;--> statement-breakpoint
+ALTER TABLE "work_policies" ADD CONSTRAINT "policy_values" CHECK ("work_policies"."version">0 AND "work_policies"."daily_work_minutes">=0 AND "work_policies"."break_minutes">=0 AND "work_policies"."half_day_work_minutes">=0 AND "work_policies"."quarter_day_work_minutes">=0 AND ("work_policies"."half_day_break_minutes" IS NULL OR "work_policies"."half_day_break_minutes">=0) AND "work_policies"."clock_in_from"<="work_policies"."clock_in_to" AND "work_policies"."regular_multiplier">0 AND "work_policies"."overtime_multiplier">0 AND "work_policies"."night_overtime_multiplier">0 AND ("work_policies"."holiday_multiplier" IS NULL OR "work_policies"."holiday_multiplier">0));--> statement-breakpoint
+ALTER TABLE "leave_records" ADD CONSTRAINT "leave_part_values" CHECK ("leave_records"."leave_part" IS NULL OR "leave_records"."leave_part" IN ('AM','PM'));--> statement-breakpoint
+ALTER TABLE "leave_records" ADD CONSTRAINT "leave_part_required" CHECK ("leave_records"."leave_type"<>'QUARTER_DAY' OR "leave_records"."leave_part" IS NOT NULL);

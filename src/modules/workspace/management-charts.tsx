@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { leaveLabel } from "@/modules/policy/leave";
 import { duration } from "@/modules/dashboard/domain";
 import { displayValue, nextDate, type ListFilters } from "./management-ui";
 import { CalendarEditor } from "@/modules/calendar/editor";
@@ -62,7 +63,7 @@ export function ScheduleGrid({ data, filters, employeeId, edit }: { data: Manage
         </button>;
       })}</div> :
       <div className="ws-schedule-scroll"><table><caption>직원별 휴가·반차</caption><thead><tr><th>직원</th>{week.map(day => <th key={day}><button className="ws-secondary" onClick={() => setSelected(day)}>{day.slice(5)}<br />{dayLabel(day)}</button></th>)}</tr></thead>
-      <tbody>{members.map(p => <tr key={p.id}><th scope="row">{p.name}</th>{week.map(day => <td key={day}>{onDay(day,p.id).map(r => (r.cells[1] === "HALF_DAY" ? "반차" : "휴가") + " · " + displayValue(r.cells[4])).join(", ") || "—"}</td>)}</tr>)}</tbody></table></div>}
+      <tbody>{members.map(p => <tr key={p.id}><th scope="row">{p.name}</th>{week.map(day => <td key={day}>{onDay(day,p.id).map(r => leaveLabel(String(r.cells[1]), String(r.cells[6] ?? "")) + " · " + displayValue(r.cells[4])).join(", ") || "—"}</td>)}</tr>)}</tbody></table></div>}
     <section className="ws-day-detail" aria-label={`${selected} 일정`}>
       <header><h3>{selected} ({["일","월","화","수","목","금","토"][new Date(selected).getUTCDay()]})</h3><span className="ws-day-kind" data-kind={holidays.some(r => r.cells[0] === selected) ? "holiday" : dayLabel(selected) === "휴무일" ? "weekend" : "weekday"}>{dayLabel(selected)}</span></header>
       <div><h4>휴일</h4>{selectedHolidays.length ? <ul>{selectedHolidays.map(r => <li key={r.id}><strong>{r.cells[1]}</strong><span>출처 {displayValue(r.cells[6])}</span></li>)}</ul> : <p>등록된 휴일이 없습니다.</p>}</div>

@@ -1,4 +1,5 @@
 import { isPayrollEmployee } from "@/modules/payroll/eligibility";
+import { parseSettings } from "@/modules/policy/settings";
 import { sumAmounts } from "@/modules/settlement/domain";
 import { payrollWarning } from "@/modules/payroll/reasons";
 import { roleLabel } from "@/modules/identity/role-labels";
@@ -89,7 +90,7 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     const leaves = await db.select().from(s.leaveRecords).where(and(employeeScope(s.leaveRecords.employeeId), sql`${s.leaveRecords.startAt} < ${midnight(query.to)} and ${s.leaveRecords.endAt} > ${midnight(query.from)}`)).orderBy(asc(s.leaveRecords.startAt));
 
     const holidayList = await db.select({ holiday: s.holidays, calendar: s.holidayCalendars.name, timezone: s.holidayCalendars.timezone }).from(s.holidays).innerJoin(s.holidayCalendars, eq(s.holidayCalendars.id, s.holidays.calendarId)).where(and(eq(s.holidays.calendarId, "common-holidays"), sql`${s.holidays.holidayDate} >= ${query.from}::date and ${s.holidays.holidayDate} < ${query.to}::date`)).orderBy(asc(s.holidays.holidayDate));
-    add("휴가·반차", ["직원·부서", "유형", "시작", "종료", "승인 상태", "동기화 시각"], leaves.map(v => row(v.id, [names.get(v.employeeId), v.leaveType, at(v.startAt), at(v.endAt), v.approvedStatus, at(v.syncedAt)], { employeeId: v.employeeId, dates: { from: v.startAt.toISOString(), to: v.endAt.toISOString() } })));
+    add("휴가·반차", ["직원·부서", "유형", "시작", "종료", "승인 상태", "동기화 시각", "시간대"], leaves.map(v => row(v.id, [names.get(v.employeeId), v.leaveType, at(v.startAt), at(v.endAt), v.approvedStatus, at(v.syncedAt), v.leavePart ?? ""], { employeeId: v.employeeId, dates: { from: v.startAt.toISOString(), to: v.endAt.toISOString() } })));
     const applicableHolidays = holidayList;
     add("휴일 목록", ["날짜", "이름", "종류", "캘린더", "시간대", "유급 여부", "출처"], applicableHolidays.map(({ holiday: h, calendar, timezone }) => row(h.id, [h.holidayDate, h.name, h.holidayType, calendar, timezone, h.isPaid, h.source])));
     unavailable.push("다우오피스 휴가·반차 동기화");
@@ -100,7 +101,7 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     unavailable.push("과거 소속 이력 관리·과거 부서 기준 조회", "직원·부서 영구 삭제");
   } else if (key === "admin-settings") {
     const [policies, places, networks, assignments] = await Promise.all([db.select().from(s.workPolicies).orderBy(asc(s.workPolicies.name), desc(s.workPolicies.version)), db.select().from(s.workplaces), db.select().from(s.workplaceIpRanges), db.select().from(s.employeePolicyAssignments).where(employeeScope(s.employeePolicyAssignments.employeeId)).orderBy(asc(s.employeePolicyAssignments.effectiveFrom))]);
-    add("근무 정책", ["정책", "버전", "기간", "자율 출근", "의무 실근로", "휴게", "반차 실근로", "반차 휴게", "기본/연장/야간 연장 배율", "휴일 배율", "미정 정책", "등록 정책 설정"], policies.filter(p => !p.archivedAt).map(p => row(p.id, [p.name, p.version, effective(p), `${p.clockInFrom}~${p.clockInTo}`, minutes(p.dailyWorkMinutes), minutes(p.breakMinutes), minutes(p.halfDayWorkMinutes), minutes(p.halfDayBreakMinutes), `${p.regularMultiplier}/${p.overtimeMultiplier}/${p.nightOvertimeMultiplier}`, p.holidayMultiplier, p.unresolvedPolicies, p.settings])));
+    add("근무 정책", ["정책", "버전", "기간", "자율 출근", "의무 실근로", "휴게", "반차 실근로", "반차 휴게", "반반차 실근로", "반반차 휴게", "기본/연장/야간 연장 배율", "휴일 배율", "미정 정책", "등록 정책 설정"], policies.filter(p => !p.archivedAt).map(p => row(p.id, [p.name, p.version, effective(p), `${p.clockInFrom}~${p.clockInTo}`, minutes(p.dailyWorkMinutes), minutes(p.breakMinutes), minutes(p.halfDayWorkMinutes), minutes(p.halfDayBreakMinutes), minutes(p.quarterDayWorkMinutes), minutes(parseSettings(p.settings).quarterDayBreakMinutes), `${p.regularMultiplier}/${p.overtimeMultiplier}/${p.nightOvertimeMultiplier}`, p.holidayMultiplier, p.unresolvedPolicies, p.settings])));
     add("근무지·접속 검증", ["근무지", "GPS 위도", "GPS 경도", "등록 반경(m)", "허용 CIDR"], places.map(p => row(p.id, [p.name, p.latitude, p.longitude, p.gpsRadiusMeters, networks.filter(n => n.workplaceId === p.id).map(n => n.ipNetwork).join(", ") || "등록 없음"])));
     add("정책 적용 이력", ["직원·부서", "정책", "버전", "유효 기간"], assignments.map(a => {
       const policy = policies.find(p => p.id === a.workPolicyId);

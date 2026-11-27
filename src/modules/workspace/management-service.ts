@@ -13,7 +13,7 @@ import { getWorktime } from "@/modules/worktime/service";
 import { midnight, dayAfter } from "@/modules/worktime/engine";
 import { duration, dateTime } from "@/modules/dashboard/domain";
 import { adminRoutes, teamRoutes } from "./routes";
-import { settlementListTitle } from "./management-ui";
+import { settlementListTitle, summarizeRestWeekdays } from "./management-ui";
 import { ManagementError } from "./management-domain";
 import type { ManagementData, ManagementQuery, ManagementSection, ManagementRow } from "./management-types";
 import { canCorrectDirectly, directCorrectionPolicy } from "@/modules/attendance/direct-correction-policy";
@@ -54,6 +54,7 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
   const sections: ManagementSection[] = [];
   const add = (title: string, columns: string[], rows: ManagementRow[]) => sections.push({ title, columns, rows });
   const unavailable: string[] = [];
+  let restWeekdays: ManagementData["restWeekdays"];
   let correctionTarget: ManagementData["correctionTarget"];
 
   if (["team-attendance", "team-detail", "admin-attendance"].includes(key)) {
@@ -104,6 +105,8 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     const holidayList = await db.select({ holiday: s.holidays, calendar: s.holidayCalendars.name, timezone: s.holidayCalendars.timezone }).from(s.holidays).innerJoin(s.holidayCalendars, eq(s.holidayCalendars.id, s.holidays.calendarId)).where(and(eq(s.holidays.calendarId, "common-holidays"), sql`${s.holidays.holidayDate} >= ${query.from}::date and ${s.holidays.holidayDate} < ${query.to}::date`)).orderBy(asc(s.holidays.holidayDate));
     add("휴가·반차", ["직원·부서", "유형", "시작", "종료", "승인 상태", "동기화 시각", "시간대"], leaves.map(v => row(v.id, [names.get(v.employeeId), v.leaveType, at(v.startAt), at(v.endAt), v.approvedStatus, at(v.syncedAt), v.leavePart ?? ""], { employeeId: v.employeeId, dates: { from: v.startAt.toISOString(), to: v.endAt.toISOString() } })));
     const applicableHolidays = holidayList;
+    const assigned = await db.select({ settings: s.workPolicies.settings }).from(s.employeePolicyAssignments).innerJoin(s.workPolicies, eq(s.employeePolicyAssignments.workPolicyId, s.workPolicies.id)).where(and(sql`${s.employeePolicyAssignments.effectiveFrom} < ${query.to}::date`, or(isNull(s.employeePolicyAssignments.effectiveTo), sql`${s.employeePolicyAssignments.effectiveTo} > ${query.from}::date`)));
+    restWeekdays = summarizeRestWeekdays([...new Map(assigned.map(a => { const days = parseSettings(a.settings).restWeekdays; return [days.join(","), days] as const; })).values()]);
     add("휴일 목록", ["날짜", "이름", "종류", "캘린더", "시간대", "유급 여부", "출처"], applicableHolidays.map(({ holiday: h, calendar, timezone }) => row(h.id, [h.holidayDate, h.name, h.holidayType, calendar, timezone, h.isPaid, h.source])));
     unavailable.push("다우오피스 휴가·반차 동기화");
   } else if (key === "admin-organization") {
@@ -162,5 +165,5 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     }
     unavailable.push("관리자 상세 접근 감사 기록 및 감사 로그 조회 UI");
   }
-  return { asOf: new Date().toISOString(), from: query.from, to: query.to, employees: people.map(({ id, name, departmentId, department, payrollEligible }) => ({ id, name, departmentId, department, payrollEligible })), departments: departmentList, correctionTarget, sections, unavailable };
+  return { asOf: new Date().toISOString(), from: query.from, to: query.to, employees: people.map(({ id, name, departmentId, department, payrollEligible }) => ({ id, name, departmentId, department, payrollEligible })), departments: departmentList, restWeekdays, correctionTarget, sections, unavailable };
 }

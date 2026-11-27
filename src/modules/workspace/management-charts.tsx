@@ -39,8 +39,12 @@ export function ScheduleGrid({ data, filters, employeeId, edit }: { data: Manage
   const approvedLeaves = leaves.filter(r => r.employeeId && memberIds.has(r.employeeId) && r.cells[4] === "APPROVED");
   const overlapsDay = (day: string, row: ManagementRow) => row.dates && Date.parse(row.dates.from) < Date.parse(nextDate(day) + "T00:00:00+09:00") && Date.parse(row.dates.to) > Date.parse(day + "T00:00:00+09:00");
   const onDay = (day: string, id: string) => leaves.filter(r => r.employeeId === id && overlapsDay(day, r));
+  const restDays = data.restWeekdays?.rest ?? [0, 6], mixedDays = data.restWeekdays?.mixed ?? [];
   function dayLabel(day: string) {
-    return holidays.find(r => r.cells[0] === day)?.cells[1] ?? ([0,6].includes(new Date(day).getUTCDay()) ? "휴무일" : "근무일");
+    const holiday = holidays.find(r => r.cells[0] === day)?.cells[1];
+    if (holiday) return holiday;
+    const weekday = new Date(day).getUTCDay();
+    return restDays.includes(weekday) ? "휴무일" : mixedDays.includes(weekday) ? "정책별 상이" : "근무일";
   }
   const month = selected.slice(0, 7);
   const visibleDates = edit ? dates.filter(d => d.startsWith(month)) : week;
@@ -55,10 +59,10 @@ export function ScheduleGrid({ data, filters, employeeId, edit }: { data: Manage
       {Array.from({length: offsetDays}, (_,i) => <span key={i} />)}
       {visibleDates.map(day => {
         const holiday = holidays.find(r => r.cells[0] === day);
-        const weekend = [0, 6].includes(new Date(day).getUTCDay());
+        const weekday = new Date(day).getUTCDay(), weekend = restDays.includes(weekday), mixed = !weekend && mixedDays.includes(weekday);
         const count = new Set(approvedLeaves.filter(r => overlapsDay(day, r)).map(r => r.employeeId)).size;
         const leaveLabel = count ? `승인 휴가·반차 ${count}명` : "";
-        return <button key={day} type="button" data-kind={holiday ? "holiday" : weekend ? "weekend" : "weekday"} aria-pressed={day === selected}
+        return <button key={day} type="button" data-kind={holiday ? "holiday" : weekend ? "weekend" : mixed ? "mixed" : "weekday"} aria-pressed={day === selected}
           aria-label={`${day} ${dayLabel(day)} ${leaveLabel}`.trim()} onClick={() => setSelected(day)}>
           <strong>{day.slice(-2)}</strong>{holiday && <small>휴일 · {holiday.cells[1]}</small>}{count > 0 && <small>{leaveLabel}</small>}
         </button>;
@@ -66,7 +70,7 @@ export function ScheduleGrid({ data, filters, employeeId, edit }: { data: Manage
       <div className="ws-schedule-scroll"><table><caption>직원별 휴가·반차</caption><thead><tr><th>직원</th>{week.map(day => <th key={day}><button className="ws-secondary" onClick={() => setSelected(day)}>{day.slice(5)}<br />{dayLabel(day)}</button></th>)}</tr></thead>
       <tbody>{members.map(p => <tr key={p.id}><th scope="row">{p.name}</th>{week.map(day => <td key={day}>{onDay(day,p.id).map(r => leaveLabel(String(r.cells[1]), String(r.cells[6] ?? "")) + " · " + displayValue(r.cells[4])).join(", ") || "—"}</td>)}</tr>)}</tbody></table></div>}
     <section className="ws-day-detail" aria-label={`${selected} 일정`}>
-      <header><h3>{selected} ({["일","월","화","수","목","금","토"][new Date(selected).getUTCDay()]})</h3><span className="ws-day-kind" data-kind={holidays.some(r => r.cells[0] === selected) ? "holiday" : dayLabel(selected) === "휴무일" ? "weekend" : "weekday"}>{dayLabel(selected)}</span></header>
+      <header><h3>{selected} ({["일","월","화","수","목","금","토"][new Date(selected).getUTCDay()]})</h3><span className="ws-day-kind" data-kind={holidays.some(r => r.cells[0] === selected) ? "holiday" : dayLabel(selected) === "휴무일" ? "weekend" : dayLabel(selected) === "정책별 상이" ? "mixed" : "weekday"}>{dayLabel(selected)}</span></header>
       <div><h4>휴일</h4>{selectedHolidays.length ? <ul>{selectedHolidays.map(r => <li key={r.id}><strong>{r.cells[1]}</strong><span>출처 {displayValue(r.cells[6])}</span></li>)}</ul> : <p>등록된 휴일이 없습니다.</p>}</div>
       <div><h4>휴가·반차</h4>{selectedLeaves.length ? <ul>{selectedLeaves.map(({ person, row }) => <li key={row.id}><strong>{person.name}</strong><span>{leaveLabel(String(row.cells[1]), String(row.cells[6] ?? ""))} · {displayValue(row.cells[4])}</span></li>)}</ul> : <p>해당 날짜에 등록된 휴가·반차가 없습니다.</p>}</div>
     </section>

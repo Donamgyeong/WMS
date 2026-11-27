@@ -22,11 +22,12 @@ async function finalize() {
   const f = await finalizePeriod(db, admin, v.period!.id, body);
   return { id: r.calculation.id, periodId: v.period!.id, body, f };
 }
-async function reviewAt(rate: number, id: string) {
-  await pool.query("UPDATE payroll.compensation_contracts SET hourly_rate=$1 WHERE id='contract'", [rate]);
+// 재직 1일 기준 일할이므로 월 기본급의 1/30이 기본임금이다.
+async function reviewAt(monthlySalary: number, id: string) {
+  await pool.query("UPDATE payroll.compensation_contracts SET base_salary=$1 WHERE id='contract'", [monthlySalary]);
   return createReview(db, admin, id);
 }
-const record = (id: string, r: Awaited<ReturnType<typeof createReview>>, key: string) => recordAdjustment(db, admin, id, { reviewId: r.id, reason: "시급 변경 근거 반영", revision: r.adjustmentRevision, requestKey: key });
+const record = (id: string, r: Awaited<ReturnType<typeof createReview>>, key: string) => recordAdjustment(db, admin, id, { reviewId: r.id, reason: "계약 기본급 변경 근거 반영", revision: r.adjustmentRevision, requestKey: key });
 it("과거 미확정 버전을 보존하고 최신 대상만 확정하며 재요청은 멱등이다", async () => {
   await pool.query("UPDATE work_policies SET settings='{}'");
   const old = await runPayroll(db, admin, "employee", "2026-11");
@@ -50,7 +51,7 @@ it("미확정·저장 합계 변조·입력 변경·대상 누락을 확정하�
   await runPayroll(db, admin, "employee", "2026-11");
   let v = await readFinalization(db, admin, "2026-11");
   await expect(finalizePeriod(db, admin, v.period!.id, { revision: v.revision, calculationIds: ["absent"] })).rejects.toMatchObject({ status: 409 });
-  await pool.query("UPDATE payroll.compensation_contracts SET hourly_rate=12000");
+  await pool.query("UPDATE payroll.compensation_contracts SET base_salary=3300000");
   await expect(finalizePeriod(db, admin, v.period!.id, { revision: v.revision, calculationIds: v.targets.map(t => t.calculationId) })).rejects.toMatchObject({ status: 409 });
   await runPayroll(db, admin, "employee", "2026-11");
   await pool.query("UPDATE payroll.payroll_calculations SET regular_pay=regular_pay+1,total_calculated_pay=total_calculated_pay+1 WHERE calculation_version=2");
@@ -61,21 +62,21 @@ it("미확정·저장 합계 변조·입력 변경·대상 누락을 확정하�
 it("추가·감액·취소·재정정이 원정산을 보존하고 누적 차액만 기록한다", async () => {
   const { id } = await finalize();
   const before = (await pool.query("SELECT * FROM payroll.payroll_calculations WHERE id=$1", [id])).rows[0];
-  const r = await reviewAt(20000, id); expect(r.difference).toBe("110000");
+  const r = await reviewAt(6000000, id); expect(r.difference).toBe("100000");
   const a = await record(id, r, "first");
   expect((await record(id, r, "first")).id).toBe(a.id);
   expect((await createReview(db, admin, id)).difference).toBe("0");
-  const negative = await reviewAt(5000, id); expect(negative.difference).toBe("-165000");
+  const negative = await reviewAt(1500000, id); expect(negative.difference).toBe("-150000");
   const b = await record(id, negative, "second");
-  let view = await readAdjustments(db, admin, id); expect(view.appliedTotal).toBe("55000");
+  let view = await readAdjustments(db, admin, id); expect(view.appliedTotal).toBe("50000");
   const reversalBody = { reason: "근거 재검토", revision: view.revision, requestKey: "reverse" };
-  const reversal = await reverseAdjustment(db, admin, b.id, reversalBody); expect(reversal.amount).toBe("165000");
+  const reversal = await reverseAdjustment(db, admin, b.id, reversalBody); expect(reversal.amount).toBe("150000");
   expect((await reverseAdjustment(db, admin, b.id, reversalBody)).id).toBe(reversal.id);
-  view = await readAdjustments(db, admin, id); expect(view.appliedTotal).toBe("220000");
+  view = await readAdjustments(db, admin, id); expect(view.appliedTotal).toBe("200000");
   await expect(reverseAdjustment(db, admin, b.id, { ...reversalBody, revision: view.revision, requestKey: "another" })).rejects.toMatchObject({ status: 409 });
-  const again = await createReview(db, admin, id); expect(again.difference).toBe("-165000");
+  const again = await createReview(db, admin, id); expect(again.difference).toBe("-150000");
   await record(id, again, "third");
-  expect((await readAdjustments(db, admin, id)).appliedTotal).toBe("55000");
+  expect((await readAdjustments(db, admin, id)).appliedTotal).toBe("50000");
   expect((await pool.query("SELECT * FROM payroll.payroll_calculations WHERE id=$1", [id])).rows[0]).toEqual(before);
   expect((await pool.query("SELECT * FROM payroll.audit_logs WHERE action IN ('settlement.adjust','settlement.reverse')")).rowCount).toBe(4);
   await expect(pool.query("UPDATE payroll.payroll_adjustments SET amount=1 WHERE id=$1", [a.id])).rejects.toThrow(/immutable|append-only/);
@@ -86,8 +87,8 @@ it("동시 등록과 오래된 검토·입력 변경·0원·미확정을 차단�
   const { id } = await finalize();
   const zero = await createReview(db, admin, id);
   await expect(record(id, zero, "zero")).rejects.toMatchObject({ status: 409 });
-  const stale = await reviewAt(20000, id);
-  await pool.query("UPDATE payroll.compensation_contracts SET hourly_rate=15000");
+  const stale = await reviewAt(6000000, id);
+  await pool.query("UPDATE payroll.compensation_contracts SET base_salary=4500000");
   await expect(record(id, stale, "stale")).rejects.toMatchObject({ status: 409 });
   const r = await createReview(db, admin, id);
   const results = await Promise.allSettled([record(id, r, "race1"), record(id, r, "race2")]);
@@ -100,7 +101,7 @@ it("동시 등록과 오래된 검토·입력 변경·0원·미확정을 차단�
 });
 it("감사 실패는 정정 등록을 롤백하고 레거시 이력은 원문 보존 후 보류한다", async () => {
   const { id } = await finalize();
-  const r = await reviewAt(20000, id);
+  const r = await reviewAt(6000000, id);
   // A trigger scoped to this test fails the audit insert after the adjustment insert.
   await pool.query("CREATE FUNCTION test_reject_settlement_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='settlement.adjust' THEN RAISE EXCEPTION 'test audit failure'; END IF; RETURN NEW; END $$");
   await pool.query("CREATE TRIGGER test_audit_failure BEFORE INSERT ON payroll.audit_logs FOR EACH ROW EXECUTE FUNCTION test_reject_settlement_audit()");
@@ -113,21 +114,23 @@ it("감사 실패는 정정 등록을 롤백하고 레거시 이력은 원문 �
 });
 it("승인된 근태 정정의 차액을 비교하고 확정 원본 이벤트를 보존한다", async () => {
   await pool.query("UPDATE work_policies SET settings=settings || '{\"correctionApproval\":\"NOT_REQUIRED\"}'::jsonb");
+  // 포함 연장 60분: 원계산 연장 120분 중 60분이 추가 지급(15,000원)이고 정정 후에는 포함 시간 안이 된다.
+  await pool.query("UPDATE payroll.compensation_contracts SET included_overtime_minutes=60 WHERE id='contract'");
   const { id } = await finalize();
   const { submitCorrection, correctionInbox } = await import("../../src/modules/attendance/correction-service");
   const employee: Principal = { ...admin, employeeId: "employee", userId: "employee", roles: ["EMPLOYEE"] };
   await submitCorrection(employee, { sessionId: "wage-source", requestId: "settlement-correction", reason: "퇴근 시각 정정", changes: [{ operation: "UPDATE", eventId: "wage-source-3", eventType: "CLOCK_OUT", occurredAt: "2026-11-13T19:00:00+09:00" }] });
   const inbox = await correctionInbox(admin, "admin"); expect(inbox.requests[0].workDate).toBe("2026-11-13");
   const review = await createReview(db, admin, id);
-  expect(review.comparisonAmount).toBe("95000"); expect(review.difference).toBe("-15000");
+  expect(review.comparisonAmount).toBe("100000"); expect(review.difference).toBe("-15000");
   await record(id, review, "approved-correction");
   expect((await pool.query("SELECT occurred_at FROM attendance_events WHERE id='wage-source-3'")).rows[0].occurred_at.toISOString()).toBe("2026-11-13T11:00:00.000Z");
-  expect((await pool.query("SELECT total_calculated_pay FROM payroll.payroll_calculations WHERE id=$1", [id])).rows[0].total_calculated_pay).toBe("110000");
+  expect((await pool.query("SELECT total_calculated_pay FROM payroll.payroll_calculations WHERE id=$1", [id])).rows[0].total_calculated_pay).toBe("115000");
 });
 it("조회에 없는 직원의 계산 누락도 월 확정에서 차단한다", async () => {
   await pool.query("update employees set hired_at='2020-01-01' where id='manager'");
   const first = await runPayroll(db, admin, "employee", "2026-11");
-  await pool.query("INSERT INTO payroll.compensation_contracts(id,employee_id,effective_from,hourly_rate,fixed_overtime_allowance) VALUES('m-contract','manager','2020-01-01',10000,10000)");
+  await pool.query("INSERT INTO payroll.compensation_contracts(id,employee_id,effective_from,base_salary,overtime_hourly_rate) VALUES('m-contract','manager','2020-01-01',3000000,15000)");
   await pool.query("INSERT INTO work_sessions(id,employee_id,work_date,clock_in_at,clock_out_at,calculation_version,work_policy_id,input_snapshot,status) SELECT 'm-source','manager',work_date,clock_in_at,clock_out_at,1,work_policy_id,input_snapshot,status FROM work_sessions WHERE id='wage-source'");
   await pool.query("INSERT INTO attendance_events(id,employee_id,work_session_id,event_type,occurred_at,source,verification_status,verification_evidence,request_id) SELECT 'm-'||id,'manager','m-source',event_type,occurred_at,source,verification_status,verification_evidence,'m-'||id FROM attendance_events WHERE work_session_id='wage-source'");
   await runPayroll(db, admin, "manager", "2026-11");

@@ -13,6 +13,7 @@ export function decimal(value: string): Rational {
 export const add = (a: Rational, b: Rational) => ratio(a.n * b.d + b.n * a.d, a.d * b.d);
 export const sub = (a: Rational, b: Rational) => ratio(a.n * b.d - b.n * a.d, a.d * b.d);
 export const mul = (a: Rational, b: Rational) => ratio(a.n * b.n, a.d * b.d);
+export const div = (a: Rational, b: Rational) => { if (b.n <= BigInt(0)) throw new Error("Invalid divisor"); return ratio(a.n * b.d, a.d * b.n); };
 export const max = (a: Rational, b: Rational) => a.n * b.d >= b.n * a.d ? a : b;
 export function exact(a: Rational) { return { numerator: String(a.n), denominator: String(a.d) }; }
 export function terminating(a: Rational): string | null {

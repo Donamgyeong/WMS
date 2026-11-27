@@ -87,7 +87,7 @@ describe("하위 관리 화면 실제 데이터", () => {
     await pool.query("insert into payroll.payroll_adjustments(id,payroll_calculation_id,amount,reason,created_by) values('adjust','c2',100,'별도 이력','admin')");
     const contracts = await getManagement(admin, "admin", "admin-contracts", query);
     expect(contracts.sections.find(s => s.title === "계약 이력")?.rows).toHaveLength(2);
-    expect(contracts.sections.find(s => s.title === "계약 이력")?.rows[0].cells).toContain("UNDECIDED");
+    expect(contracts.sections.find(s => s.title === "계약 이력")?.rows[0].cells).toContain("미확정");
     const result = await getManagement(admin, "admin", "admin-settlements", { ...query, calculationId: "c2" });
     const latest = result.sections.find(s => s.title === "정산 목록 · 직원별 최신 버전")!.rows;
     expect(latest).toHaveLength(1); expect(latest[0].cells[3]).toBe("2"); expect(latest[0].cells[7]).toBe("미확정");

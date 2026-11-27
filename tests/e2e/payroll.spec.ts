@@ -28,7 +28,7 @@ test("모바일 정책 등록과 월 계산·멱등 저장·미확정 표시", a
   await editor.getByRole("button", { name: /명 전체 계산/ }).click(); await expect(editor.getByRole("listitem").filter({ hasText: "employee" })).toContainText("기존 결과와 동일");
   await pool.query("UPDATE work_policies SET settings='{}' WHERE id='standard'");
   await editor.getByRole("button", { name: /명 전체 계산/ }).click(); await expect(editor.getByRole("listitem").filter({ hasText: "employee" })).toContainText("미확정");
-  expect((await pool.query("SELECT total_calculated_pay FROM payroll.payroll_calculations ORDER BY calculation_version")).rows.map(r => r.total_calculated_pay)).toEqual(["110000", null]);
+  expect((await pool.query("SELECT total_calculated_pay FROM payroll.payroll_calculations ORDER BY calculation_version")).rows.map(r => r.total_calculated_pay)).toEqual(["100000", null]);
   await page.screenshot({ path: "test-results/payroll-calculation-mobile.png", fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -44,7 +44,7 @@ test("휴게·근무시간 부족은 정산 경고로 표시하고 금액을 계
   const dialog = page.getByRole("dialog", { name: "전체 직원 계산" });
   await dialog.getByRole("button", { name: /명 전체 계산/ }).click();
   await expect(dialog.getByRole("listitem").filter({ hasText: "employee" })).toContainText("계산 완료");
-  expect((await pool.query("SELECT total_calculated_pay FROM payroll.payroll_calculations")).rows.map(r => r.total_calculated_pay)).toEqual(["70000"]);
+  expect((await pool.query("SELECT total_calculated_pay FROM payroll.payroll_calculations")).rows.map(r => r.total_calculated_pay)).toEqual(["100000"]);
   await dialog.getByRole("button", { name: "닫기", exact: true }).click();
   await page.getByRole("button", { name: /정산 선택/ }).first().click();
   const detail = page.getByRole("region", { name: "정산 버전 이력", exact: true });
@@ -58,7 +58,7 @@ test("휴게·근무시간 부족은 정산 경고로 표시하고 금액을 계
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("button", { name: "월 정산 확정 검토", exact: true }).click();
     const confirm = page.getByRole("dialog", { name: "월 정산 확정", exact: true });
-    await expect(confirm).toContainText("70000원");
+    await expect(confirm).toContainText("100000원");
     expect(await confirm.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await confirm.getByRole("button", { name: "닫기", exact: true }).click();
   }

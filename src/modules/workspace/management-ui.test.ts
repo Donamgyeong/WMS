@@ -43,7 +43,9 @@ describe("관리자 목록과 상세의 조회 계약", () => {
   it("정책 항목을 누락·중복 없이 업무별 그룹으로 배치한다", () => {
     for (const [kind, definitions] of [["base", basePolicyFields], ["choices", choices], ["numbers", numberSettings], ["decimals", decimalSettings]] as const) {
       const keys = policyFieldGroups.flatMap(group => group[kind]);
-      expect([...keys].sort()).toEqual(Object.keys(definitions).sort());
+      // 고정수당 비교 정책은 기본급·연장 시급 계약 모델에서 쓰지 않아 화면에서 숨긴다(저장된 값은 보존).
+      const hidden = kind === "choices" ? ["allowanceComparison", "holidayCombination"] : kind === "decimals" ? ["holidayMultiplier"] : [];
+      expect([...keys, ...hidden].sort()).toEqual(Object.keys(definitions).sort());
       expect(new Set(keys).size).toBe(keys.length);
     }
   });

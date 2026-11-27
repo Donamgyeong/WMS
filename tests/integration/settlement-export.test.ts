@@ -47,7 +47,7 @@ it("확정 계산과 상세 구간·정정·취소를 같은 버전으로 내보
   const latest = await runPayroll(db, admin, "employee", "2026-11");
   const final = await readFinalization(db, admin, "2026-11");
   await finalizePeriod(db, admin, final.period!.id, { revision: final.revision, calculationIds: [latest.calculation.id] });
-  await pool.query("UPDATE payroll.compensation_contracts SET hourly_rate=20000");
+  await pool.query("UPDATE payroll.compensation_contracts SET base_salary=6000000");
   const review = await createReview(db, admin, latest.calculation.id);
   const adjustment = await recordAdjustment(db, admin, latest.calculation.id, {
     reason: "=1+1", reviewId: review.id, revision: review.adjustmentRevision, requestKey: "adjust",
@@ -62,14 +62,14 @@ it("확정 계산과 상세 구간·정정·취소를 같은 버전으로 내보
   const [summary, lines, adjustments] = (await new ExcelJS.Workbook().xlsx.load(await response.arrayBuffer())).worksheets;
   expect(summary.getCell("R7").value).toBe(latest.calculation.id);
   expect(summary.getCell("R7").value).not.toBe(previous.calculation.id);
-  expect(summary.getCell("M7").value).toBe(110000);
+  expect(summary.getCell("M7").value).toBe(100000);
   expect(summary.getCell("N7").value).toBe(0);
-  expect(summary.getCell("O7").value).toBe(110000);
+  expect(summary.getCell("O7").value).toBe(100000);
   expect(lines.getCell("B7").value).toBe("2026-11-13");
   expect(lines.getCell("P7").value).toBe(latest.calculation.id);
-  expect(adjustments.getCell("C7").value).toBe(110000);
+  expect(adjustments.getCell("C7").value).toBe(100000);
   expect(adjustments.getCell("D7").type).toBe(ExcelJS.ValueType.String);
-  expect(adjustments.getCell("C8").value).toBe(-110000);
+  expect(adjustments.getCell("C8").value).toBe(-100000);
   const audit = (await pool.query("SELECT action, actor_id, metadata FROM payroll.audit_logs WHERE action LIKE 'report.export.%' AND metadata->>'format'='detail' ORDER BY occurred_at")).rows;
   expect(audit.map(row => row.action)).toEqual(["report.export.requested", "report.export.generated"]);
   expect(audit[0].actor_id).toBe("admin");

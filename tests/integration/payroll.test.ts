@@ -1,6 +1,6 @@
 import { beforeEach, afterAll, expect, it } from "vitest";
 import { testPool, initialPassword } from "../fixtures";
-import { seedPayroll, addPayrollSource, payrollSettings } from "../payroll-fixtures";
+import { seedPayroll, addPayrollSource, payrollSettings, setEmployment } from "../payroll-fixtures";
 import type { Principal } from "../../src/modules/identity/domain";
 const pool = testPool();
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
@@ -13,11 +13,11 @@ const { payrollHttp } = await import("../../src/modules/payroll/calculation-http
 const { POST: authPost } = await import("../../src/app/api/auth/[...all]/route");
 const db = getDb();
 const admin: Principal = { employeeId: "admin", userId: "admin", name: "admin", email: "admin@example.com", roles: ["ADMIN"], departmentIds: [], mustChangePassword: false };
-beforeEach(async () => { await seedPayroll(pool); });
-afterAll(async () => { await pool.end(); await (globalThis as unknown as { wmsPool?: import("pg").Pool }).wmsPool?.end(); });
-it("실제 원본으로 기본·포괄·고정수당 부족액과 상세 근거를 저장한다", async () => {
+beforeEach(async () => { await seedPayroll(pool); await pool.query("TRUNCATE holiday_calendars CASCADE"); });
+afterAll(async () => { await pool.query("TRUNCATE holiday_calendars CASCADE"); await pool.end(); await (globalThis as unknown as { wmsPool?: import("pg").Pool }).wmsPool?.end(); });
+it("실제 원본으로 기본급·포함 연장·추가 지급과 상세 근거를 저장한다", async () => {
   const r = await runPayroll(db, admin, "employee", "2026-11");
-  expect(r.calculation.status).toBe("CALCULATED"); expect(r.calculation.regularPay).toBe("80000"); expect(r.calculation.overtimeMinutes).toBe("120"); expect(r.calculation.additionalOvertimePay).toBe("20000"); expect(r.calculation.totalCalculatedPay).toBe("110000");
+  expect(r.calculation.status).toBe("CALCULATED"); expect(r.calculation.regularPay).toBe("100000"); expect(r.calculation.overtimeMinutes).toBe("120"); expect(r.calculation.includedOvertimeMinutes).toBe("120"); expect(r.calculation.payableOvertimeMinutes).toBe("0"); expect(r.calculation.additionalOvertimePay).toBe("0"); expect(r.calculation.totalCalculatedPay).toBe("100000");
   const data = await readPayroll(db, admin, "employee", "2026-11"); expect(data.lines).toHaveLength(3); expect(data.lines.every(l => (l.basisSnapshot as { sourceSessionId: string }).sourceSessionId === "wage-source")).toBe(true);
   expect((await pool.query("SELECT * FROM attendance_events")).rowCount).toBe(4);
 });
@@ -27,7 +27,7 @@ it("휴게·근무시간 부족은 날짜별 경고로 보존하고 실제 근�
   await pool.query("INSERT INTO attendance_events(id,employee_id,work_session_id,event_type,occurred_at,source,verification_status,verification_evidence,request_id) VALUES ('short-in','employee','wage-source','CLOCK_IN','2026-11-13T09:00:00+09:00','PC','ACCEPTED','{}','short-in'),('short-out','employee','wage-source','CLOCK_OUT','2026-11-13T15:00:00+09:00','PC','ACCEPTED','{}','short-out')");
   const saved = await runPayroll(db, admin, "employee", "2026-11");
   expect(saved.calculation.status).toBe("CALCULATED");
-  expect(saved.calculation.totalCalculatedPay).toBe("70000");
+  expect(saved.calculation.totalCalculatedPay).toBe("100000");
   expect(saved.calculation.unresolvedReasons).toEqual([]);
   expect(saved.result?.warnings).toEqual([
     { code: "BREAK_REQUIREMENT_UNMET", workDate: "2026-11-13", actualMinutes: 0, requiredMinutes: 60 },
@@ -67,7 +67,7 @@ it("확정 정산을 그대로 유지하며 적용된 정책을 수정하고 삭
   await change({ action: "policy.delete", id: updated.id });
   expect(await finalized()).toEqual(before);
 });
-it("기존 계약의 빈 고정 연장수당은 원문을 보존하면서 0원으로 계산한다", async () => {
+it("종전 고정 연장수당 값은 보존하고 기본급 계산에는 사용하지 않는다", async () => {
   await pool.query("UPDATE payroll.compensation_contracts SET fixed_overtime_allowance=NULL WHERE id='contract'");
   const { calculation } = await runPayroll(db, admin, "employee", "2026-11");
   expect(calculation.fixedAllowancePay).toBe("0");
@@ -75,12 +75,12 @@ it("기존 계약의 빈 고정 연장수당은 원문을 보존하면서 0원�
   expect(calculation.unresolvedReasons).not.toContain("FIXED_ALLOWANCE_MISSING");
   expect((await pool.query("SELECT fixed_overtime_allowance FROM payroll.compensation_contracts WHERE id='contract'")).rows[0].fixed_overtime_allowance).toBeNull();
 });
-it("동시 실행은 하나의 버전을 저장하고 시급 변경은 새 버전으로 보존한다", async () => {
+it("동시 실행은 하나의 버전을 저장하고 기본급 변경은 새 버전으로 보존한다", async () => {
   const results = await Promise.all([runPayroll(db, admin, "employee", "2026-11"), runPayroll(db, admin, "employee", "2026-11")]);
   expect(results.map(r => r.replayed).sort()).toEqual([false, true]);
-  await pool.query("UPDATE payroll.compensation_contracts SET hourly_rate=20000 WHERE id='contract'");
+  await pool.query("UPDATE payroll.compensation_contracts SET base_salary=6000000 WHERE id='contract'");
   const next = await runPayroll(db, admin, "employee", "2026-11"); expect(next.calculation.calculationVersion).toBe(2);
-  const rows = (await pool.query("SELECT regular_pay FROM payroll.payroll_calculations ORDER BY calculation_version")).rows; expect(rows.map(r => r.regular_pay)).toEqual(["80000", "160000"]);
+  const rows = (await pool.query("SELECT regular_pay FROM payroll.payroll_calculations ORDER BY calculation_version")).rows; expect(rows.map(r => r.regular_pay)).toEqual(["100000", "200000"]);
 });
 it("시급·계약 누락과 미정 정책은 NULL로 저장하고 확정을 차단한다", async () => {
   await pool.query("DELETE FROM payroll.compensation_contracts"); await pool.query("UPDATE work_policies SET settings='{}'");
@@ -88,11 +88,21 @@ it("시급·계약 누락과 미정 정책은 NULL로 저장하고 확정을 차
   expect(r.calculation.status).toBe("UNRESOLVED"); expect(r.calculation.regularPay).toBeNull(); expect(r.calculation.additionalOvertimePay).toBeNull(); expect(r.calculation.contractId).toBeNull();
   await expect(pool.query("UPDATE payroll.payroll_calculations SET status='FINALIZED' WHERE id=$1", [r.calculation.id])).rejects.toThrow();
 });
-it("월중 시급 변경을 해당 근로 날짜에 적용한다", async () => {
-  await pool.query("UPDATE payroll.compensation_contracts SET effective_to='2026-11-14' WHERE id='contract'");
-  await pool.query("INSERT INTO payroll.compensation_contracts(id,employee_id,hourly_rate,effective_from) VALUES('contract2','employee',20000,'2026-11-14')");
-  await addPayrollSource(pool, "second", "2026-11-14");
-  const r = await runPayroll(db, admin, "employee", "2026-11"); expect(r.calculation.regularPay).toBe("240000"); expect(r.result?.lines.map(l => l.contractId)).toContain("contract2");
+it("재직 기간의 기본급을 일할하고 결근과 무급휴가를 구분해 공제한다", async () => {
+  // 11/12(목) 결근, 11/13(금) 근무, 11/14~15 주말, 11/16(월) 결근 → 5일 중 3일 지급.
+  await setEmployment(pool, "2026-11-12", "2026-11-16");
+  const absent = await runPayroll(db, admin, "employee", "2026-11");
+  expect(absent.calculation.regularPay).toBe("300000"); expect(absent.result?.proration).toMatchObject({ monthDays: 30, coveredDays: 5, payableDays: 3, absentDates: ["2026-11-12", "2026-11-16"], unpaidLeaveDates: [] });
+  await pool.query("INSERT INTO leave_records(id,employee_id,leave_type,start_at,end_at,approved_status) VALUES('unpaid','employee','UNPAID_LEAVE','2026-11-12T00:00:00+09:00','2026-11-13T00:00:00+09:00','APPROVED')");
+  const unpaid = await runPayroll(db, admin, "employee", "2026-11");
+  expect(unpaid.calculation.regularPay).toBe("300000"); expect(unpaid.result?.proration).toMatchObject({ absentDates: ["2026-11-16"], unpaidLeaveDates: ["2026-11-12"] });
+});
+it("입사 전 계약 구간과 재직 종료 이후는 기본급에 포함하지 않는다", async () => {
+  await setEmployment(pool, "2026-11-13", null);
+  await pool.query("UPDATE payroll.compensation_contracts SET effective_from='2026-11-20' WHERE id='contract'");
+  const r = await runPayroll(db, admin, "employee", "2026-11");
+  // 계약은 11/20부터이므로 11/13 근무일은 계약 구간 밖이다.
+  expect(r.result?.proration).toMatchObject({ coveredDays: 11 }); expect(r.calculation.status).toBe("CALCULATED");
 });
 it("반차 기준·휴게 설정을 근로 계산에 실제로 적용한다", async () => {
   await pool.query("UPDATE work_policies SET settings=$1::jsonb", [JSON.stringify({ ...payrollSettings, halfDayBreakMinutes: 0, halfDayOvertime: "AFTER_FOUR_HOURS" })]);
@@ -170,22 +180,53 @@ it("960분을 1밀리초 넘겨도 NUMERIC 배정 합계 제약을 충족한다"
   await pool.query("INSERT INTO work_schedules(id,employee_id,work_date,day_type,is_work_scheduled) VALUES('next','employee','2026-11-14','WORKDAY',true)");
   const r = await runPayroll(db, admin, "employee", "2026-11"); expect(r.calculation.status).toBe("CALCULATED"); expect(r.calculation.includedOvertimeMinutes).toBe("960"); expect(Number(r.calculation.payableOvertimeMinutes)).toBeGreaterThan(0);
 });
-it("이관 계약에 시급 근거가 없으면 기본임금·총액을 미확정으로 둔다", async () => {
-  await pool.query("UPDATE payroll.compensation_contracts SET hourly_rate=NULL WHERE id='contract'");
+it("기본급이 없는 계약은 기본임금·총액을 미확정으로 둔다", async () => {
+  await pool.query("UPDATE payroll.compensation_contracts SET base_salary=NULL WHERE id='contract'");
   const result = await runPayroll(db, admin, "employee", "2026-11");
-  expect(result.calculation.unresolvedReasons).toContain("HOURLY_RATE_MISSING");
+  expect(result.calculation.unresolvedReasons).toContain("BASE_SALARY_MISSING");
   expect(result.calculation.regularPay).toBeNull();
   expect(result.calculation.totalCalculatedPay).toBeNull();
-  expect(result.result?.lines.every(l => l.contractId === "contract" && l.hourlyRate === null)).toBe(true);
 });
-it("월말 야간근무도 실제 근로일의 계약 시급을 사용한다", async () => {
+it("포함 연장시간을 넘은 야간 연장은 연장 시급에 야간 추가 가산을 더해 추가 지급한다", async () => {
+  await pool.query("UPDATE payroll.compensation_contracts SET included_overtime_minutes=60 WHERE id='contract'");
+  await pool.query("TRUNCATE work_sessions CASCADE"); await pool.query("TRUNCATE work_schedules");
+  await addPayrollSource(pool, "night", "2026-11-13", "2026-11-14T02:00:00+09:00");
+  const r = await runPayroll(db, admin, "employee", "2026-11");
+  // 09~02시 중 휴게 1시간 제외 16시간 근로 → 연장 8시간(17:00~02:00 중 휴게 제외), 야간(22시 이후) 4시간.
+  expect(r.calculation.status).toBe("CALCULATED"); expect(r.calculation.nightOvertimeMinutes).toBe("240"); expect(r.calculation.overtimeMinutes).toBe("480"); expect(r.calculation.includedOvertimeMinutes).toBe("60");
+  expect(r.calculation.payableOvertimeMinutes).toBe("420"); expect(r.calculation.additionalOvertimePay).not.toBeNull();
+  // 연장 시급 15000, 야간 추가 = 15000÷1.5×0.5 = 5000. 포함 60분은 일반 연장부터(근로 발생 순서) 차감.
+  expect(r.calculation.additionalOvertimePay).toBe(String(7 * 15000 + 4 * 5000));
+});
+it("월말 야간근무는 출근일 월에 귀속해 같은 월 계약으로 계산한다", async () => {
   await pool.query("TRUNCATE work_sessions CASCADE");
+  await pool.query("TRUNCATE work_schedules"); await setEmployment(pool, "2026-11-30", null);
   await pool.query("UPDATE payroll.compensation_contracts SET effective_to='2026-12-01' WHERE id='contract'");
-  await pool.query("INSERT INTO payroll.compensation_contracts(id,employee_id,effective_from,hourly_rate,fixed_overtime_allowance) VALUES('december-contract','employee','2026-12-01',20000,10000)");
+  await pool.query("INSERT INTO payroll.compensation_contracts(id,employee_id,effective_from,base_salary,overtime_hourly_rate) VALUES('december-contract','employee','2026-12-01',4000000,20000)");
   await addPayrollSource(pool, "month-end", "2026-11-30", "2026-12-01T02:00:00+09:00");
   const result = await runPayroll(db, admin, "employee", "2026-11");
-  const nextDay = result.result!.lines.filter(l => l.startedAt >= new Date("2026-12-01T00:00:00+09:00"));
-  expect(nextDay.length).toBeGreaterThan(0);
-  expect(nextDay.every(l => l.contractId === "december-contract" && l.hourlyRate === "20000")).toBe(true);
+  expect(result.calculation.contractId).toBe("contract"); expect(result.calculation.regularPay).toBe("100000"); expect(result.calculation.nightOvertimeMinutes).toBe("240");
   expect((result.calculation.inputSnapshot as { rates?: unknown }).rates).toBeUndefined();
+});
+it("공휴일 근무는 정책의 휴일 가산 비율로 추가 지급하며 비율이 미정이면 보류한다", async () => {
+  await pool.query("INSERT INTO holiday_calendars(id,name,timezone) VALUES('common-holidays','공통 휴일 캘린더','Asia/Seoul') ON CONFLICT DO NOTHING");
+  await pool.query("INSERT INTO holidays(id,calendar_id,holiday_date,name,holiday_type,source) VALUES('h1','common-holidays','2026-11-13','임시 공휴일','COMPANY','MANUAL')");
+  const withPolicy = (extra: Record<string, unknown>) => pool.query("UPDATE work_policies SET settings=$1::jsonb", [JSON.stringify({ ...payrollSettings, holidayInclusion: "EXCLUDE", ...extra })]);
+  await withPolicy({});
+  const undecided = await runPayroll(db, admin, "employee", "2026-11");
+  expect(undecided.calculation.unresolvedReasons).toContain("HOLIDAY_PREMIUM_UNDECIDED"); expect(undecided.calculation.totalCalculatedPay).toBeNull(); expect(undecided.calculation.additionalOvertimePay).toBeNull();
+  await withPolicy({ holidayPremium: "0.5" });
+  const half = await runPayroll(db, admin, "employee", "2026-11");
+  expect(half.calculation.status).toBe("CALCULATED"); expect(half.calculation.unresolvedReasons).toEqual([]);
+  expect(half.result?.lines.every(l => (l as { isHolidayWork: boolean }).isHolidayWork)).toBe(true);
+  expect(Number(half.calculation.additionalOvertimePay)).toBeGreaterThan(0);
+  await withPolicy({ holidayPremium: "1" });
+  const full = await runPayroll(db, admin, "employee", "2026-11");
+  // 가산 비율을 두 배로 하면 휴일 가산 구간의 추가 지급액도 두 배다(연장 시급 부분은 동일).
+  expect(Number(full.calculation.additionalOvertimePay)).toBeGreaterThan(Number(half.calculation.additionalOvertimePay));
+  // 휴일 가산이 포함된 계산도 확정 규칙(구간 시간 배분·정확한 금액 근거)을 충족한다.
+  const { readFinalization, finalizePeriod } = await import("../../src/modules/settlement/service");
+  const preview = await readFinalization(db, admin, "2026-11");
+  await finalizePeriod(db, admin, preview.period!.id, { revision: preview.revision, calculationIds: preview.targets.map(x => x.calculationId) });
+  expect((await pool.query("SELECT status FROM payroll.payroll_calculations WHERE id=$1", [full.calculation.id])).rows[0].status).toBe("FINALIZED");
 });

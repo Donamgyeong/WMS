@@ -26,17 +26,16 @@ export type CompensationData = Awaited<ReturnType<typeof getCompensation>>;
 export async function changeCompensation(db: Db, actor: Principal, employeeId: string, kind: "hourly-rates" | "contracts", previousId: string | undefined, input: unknown) {
   authorize(actor, "ADMIN");
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new CompensationError(400, "잘못된 요청입니다.");
-  if (kind !== "contracts") throw new CompensationError(410, "별도 시급 등록은 종료되었습니다. 계약에 시급을 포함해 등록하세요.");
+  if (kind !== "contracts") throw new CompensationError(410, "별도 시급 등록은 종료되었습니다. 계약에 기본급·연장 시급을 포함해 등록하세요.");
   const b = input as Record<string, unknown>;
   const from = validDate(b.effectiveFrom), to = b.effectiveTo == null || b.effectiveTo === "" ? null : validDate(b.effectiveTo);
   const reason = required(b.reason, "변경 사유");
   const revision = required(b.revision, "조회 버전");
-  const hourlyRate = decimal(b.hourlyRate, true);
-  const allowanceInput = b.fixedOvertimeAllowance;
-  const fixedOvertimeAllowance = allowanceInput == null || (typeof allowanceInput === "string" && !allowanceInput.trim())
-    ? "0"
-    : decimal(allowanceInput, false);
-  if (kind === "contracts" && ((b.includedOvertimeMinutes !== undefined && b.includedOvertimeMinutes !== 960) || (b.allocationPolicy !== undefined && b.allocationPolicy !== "UNDECIDED") || (b.allowanceComparisonPolicy !== undefined && b.allowanceComparisonPolicy !== "UNDECIDED"))) throw new CompensationError(400, "확정된 포함시간과 미정 정책은 변경할 수 없습니다.");
+  const baseSalary = decimal(b.baseSalary, true);
+  const overtimeHourlyRate = decimal(b.overtimeHourlyRate, true);
+  const included = b.includedOvertimeMinutes === undefined || b.includedOvertimeMinutes === "" ? 960 : Number(b.includedOvertimeMinutes);
+  if (!Number.isInteger(included) || included < 0 || included > 44640) throw new CompensationError(400, "포함 연장시간(분)을 확인하세요.");
+  if (b.hourlyRate != null && b.hourlyRate !== "" || b.fixedOvertimeAllowance != null && b.fixedOvertimeAllowance !== "") throw new CompensationError(400, "계약은 기본급·포함 연장시간·연장 시급으로 등록합니다. 시급·고정수당은 사용하지 않습니다.");
   return db.transaction(async tx => {
     await tx.select().from(s.employees).where(eq(s.employees.id, employeeId)).for("update");
     const data = await snapshot(tx, employeeId);
@@ -47,7 +46,7 @@ export async function changeCompensation(db: Db, actor: Principal, employeeId: s
     const table = s.compensationContracts;
     if (previous) await tx.update(table).set({ effectiveTo: from }).where(and(eq(table.id, previous.id), eq(table.employeeId, employeeId)));
     const base = { id, employeeId, effectiveFrom: from, effectiveTo: to };
-    const values = { ...base, hourlyRate, includedOvertimeMinutes: 960, fixedOvertimeAllowance, allocationPolicy: "UNDECIDED", allowanceComparisonPolicy: "UNDECIDED" };
+    const values = { ...base, baseSalary, overtimeHourlyRate, hourlyRate: null, includedOvertimeMinutes: included, fixedOvertimeAllowance: null, allocationPolicy: "UNDECIDED", allowanceComparisonPolicy: "UNDECIDED" };
     await tx.insert(s.compensationContracts).values(values);
     const affected = data.periods.filter(p => p.to > from && (!to || p.from < to));
     await tx.insert(s.auditLogs).values({ id: randomUUID(), actorId: actor.employeeId, action: `${kind}.${previous ? "change" : "create"}`, targetType: "COMPENSATION", targetId: employeeId, metadata: { reason, before: rows.find(r => r.id === previousId) ?? null, after: values, previousEffectiveTo: previous ? from : null, affected } });

@@ -1,7 +1,7 @@
 /** 부분 휴가(반차·반반차) 규칙. 하루 휴가는 1건만 허용하며 알 수 없는 유형은 규칙을 만들지 않는다. */
 import type { PolicySettings } from "./settings";
 export type PartialLeaveKind = "HALF_DAY" | "QUARTER_DAY";
-export const leaveTypeLabels: Record<string, string> = { HALF_DAY: "반차", QUARTER_DAY: "반반차" };
+export const leaveTypeLabels: Record<string, string> = { ANNUAL: "연차", HALF_DAY: "반차", QUARTER_DAY: "반반차", UNPAID_LEAVE: "무급휴가·휴직" };
 export const leavePartLabels: Record<string, string> = { AM: "오전", PM: "오후" };
 /** 화면 표시용 휴가 이름. 예: "반반차(오후)" */
 export function leaveLabel(type: string, part?: string | null) {

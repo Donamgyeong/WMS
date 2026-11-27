@@ -22,6 +22,13 @@ const at = (v: Date | null) => v ? dateTime(v) : "—";
 const effective = (v: { effectiveFrom: string; effectiveTo: string | null }) => `${v.effectiveFrom}~${v.effectiveTo ?? "종료 없음"} (종료일 제외)`;
 const numericMinutes = (v: string | null) => v === null ? null : Number(v);
 const minutes = (v: string | number | null) => v === null ? "미확정" : duration(Number(v));
+/** v3 계산의 기본급 일할 근거. 종전 계산에는 근거가 없어 "—"를 표시한다. */
+function prorationText(snapshot: unknown) {
+  const p = (snapshot as { result?: { proration?: { monthDays: number; payableDays: number; coveredDays: number; absentDates: string[]; unpaidLeaveDates: string[] } | null } } | null)?.result?.proration;
+  if (!p) return "—";
+  const extra = [p.absentDates.length ? `결근 ${p.absentDates.join(", ")}` : "", p.unpaidLeaveDates.length ? `무급휴가·휴직 ${p.unpaidLeaveDates.join(", ")}` : ""].filter(Boolean).join(" · ");
+  return `${p.payableDays}/${p.monthDays}일 (재직·계약 ${p.coveredDays}일)${extra ? ` · ${extra}` : ""}`;
+}
 const money = (v: string | null) => v === null ? "미확정" : `${v}원`;
 const row = (id: string, cells: unknown[], extra: Partial<ManagementRow> = {}): ManagementRow => ({ id, cells: cells.map(value), ...extra });
 
@@ -110,12 +117,12 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     unavailable.push("근무지 삭제·사용 중지");
   } else if (key === "admin-contracts") {
     const contracts = await db.select().from(s.compensationContracts).where(employeeScope(s.compensationContracts.employeeId)).orderBy(desc(s.compensationContracts.effectiveFrom));
-    add("계약 이력", ["직원·부서", "계약 시급", "유효 기간", "포괄 포함시간", "고정 연장수당", "배정·차감 정책", "법정수당 비교 정책"], contracts.map(c => row(c.id, [names.get(c.employeeId), money(c.hourlyRate), effective(c), minutes(c.includedOvertimeMinutes), money(c.fixedOvertimeAllowance ?? "0"), c.allocationPolicy, c.allowanceComparisonPolicy], { employeeId: c.employeeId })));
+    add("계약 이력", ["직원·부서", "월 기본급", "연장 시급", "유효 기간", "기본급 포함 연장시간", "종전 시급·고정수당 (참고)"], contracts.map(c => row(c.id, [names.get(c.employeeId), money(c.baseSalary), money(c.overtimeHourlyRate), effective(c), minutes(c.includedOvertimeMinutes), c.hourlyRate === null && c.fixedOvertimeAllowance === null ? "—" : `${money(c.hourlyRate)} · ${money(c.fixedOvertimeAllowance ?? "0")}`], { employeeId: c.employeeId })));
     add("기준일 계약 상태", ["직원·부서", "계약"], selected.map(p => {
       const current = contracts.find(c => c.employeeId === p.id && c.effectiveFrom <= query.from && (!c.effectiveTo || c.effectiveTo > query.from));
-      return row(p.id, [names.get(p.id), !current ? "기준일 유효 계약 없음" : current.hourlyRate === null ? "계약 시급 미확정" : "기준일 유효"], { employeeId: p.id });
+      return row(p.id, [names.get(p.id), !current ? "기준일 유효 계약 없음" : current.baseSalary === null || current.overtimeHourlyRate === null ? "기본급·연장 시급 미확정" : "기준일 유효"], { employeeId: p.id });
     }));
-    unavailable.push("월중 계약 변경 시 포괄 한도·고정수당 배분 (계산 미확정으로 보존)");
+    unavailable.push("월중 계약 변경 시 기본급·포함 연장시간 적용 (계산 미확정으로 보존)");
   } else if (key === "admin-settlements") {
     const periods = await db.select().from(s.payrollPeriods).where(sql`${s.payrollPeriods.periodStart} < ${query.to}::date and ${s.payrollPeriods.periodEnd} > ${query.from}::date`).orderBy(desc(s.payrollPeriods.periodStart));
     const periodIds = periods.map(p => p.id);
@@ -139,8 +146,8 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
       const c = calculations.find(v => v.id === query.calculationId);
       if (!c) throw new ManagementError(404, "조회 범위에 정산 기록이 없습니다.");
       const [lines, adjustments] = await Promise.all([db.select().from(s.payrollLineItems).where(eq(s.payrollLineItems.payrollCalculationId, c.id)), db.select().from(s.payrollAdjustments).where(eq(s.payrollAdjustments.payrollCalculationId, c.id)).orderBy(asc(s.payrollAdjustments.createdAt))]);
-      add("선택 정산", ["직원", "계산 ID", "일반 근로", "일반 임금", "야간 연장", "계약 ID", "고정수당", "입력 스냅샷"], [row(c.id, [names.get(c.employeeId), c.id, minutes(c.regularMinutes), money(c.regularPay), minutes(c.nightOvertimeMinutes), c.contractId, money(c.fixedAllowancePay), c.inputSnapshot])]);
-      add("계산 근거", ["근로 구간 ID", "근로시간", "시급", "배율", "총 산출액", "포괄 포함", "추가 대상", "포괄 제외 구간액 (부족액 비교 전)", "근거 스냅샷"], lines.map(l => row(l.id, [l.workSegmentId ?? "—", minutes(l.durationMinutes), money(l.hourlyRate), l.multiplier, money(l.grossAmount), minutes(l.includedMinutes), minutes(l.payableMinutes), money(l.additionalAmount), l.basisSnapshot])));
+      add("선택 정산", ["직원", "계산 ID", "일반 근로", "기본임금 (기본급 일할 적용)", "야간 연장", "계약 ID", "종전 고정수당", "기본급 일할 근거", "입력 스냅샷"], [row(c.id, [names.get(c.employeeId), c.id, minutes(c.regularMinutes), money(c.regularPay), minutes(c.nightOvertimeMinutes), c.contractId, money(c.fixedAllowancePay), prorationText(c.inputSnapshot), c.inputSnapshot])]);
+      add("계산 근거", ["근로 구간 ID", "근로시간", "적용 단가 (연장 시급·종전 시급)", "배율 (종전 계산)", "구간 산출액 (포함분 포함)", "기본급 포함", "추가 지급 대상", "추가 지급액", "근거 스냅샷"], lines.map(l => row(l.id, [l.workSegmentId ?? "—", minutes(l.durationMinutes), money(l.hourlyRate), l.multiplier, money(l.grossAmount), minutes(l.includedMinutes), minutes(l.payableMinutes), money(l.additionalAmount), l.basisSnapshot])));
       add("정산 버전 이력", columns, calculations.filter(v => v.employeeId === c.employeeId && v.payrollPeriodId === c.payrollPeriodId).map(calculationRow));
       add("별도 조정 이력", ["종류", "금액", "사유", "작성자", "기록 시각", "근거 스냅샷"], adjustments.map(a => row(a.id, [a.kind === "REVERSAL" ? "정정 취소 기록" : a.kind === "DIFFERENCE" ? "별도 정정" : "기존 조정", money(a.amount), a.reason, names.get(a.createdBy) ?? a.createdBy, at(a.createdAt), a.basisSnapshot])));
       if (c.status === "FINALIZED") {

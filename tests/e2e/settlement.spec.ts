@@ -15,7 +15,7 @@ for (const width of [1440, 1024, 390, 320]) test(`${width}px 확정·정정·취
   await filters.getByLabel("정산월", { exact: true }).fill("2026-11");
   await filters.getByLabel("이름·내용 검색").fill("employee"); await filters.getByRole("button", { name: "월 조회", exact: true }).click();
   const list = page.getByRole("region", { name: "정산 목록 · 직원별 최신 버전", exact: true });
-  await expect(list.getByText("110000원", { exact: true })).toBeVisible();
+  await expect(list.getByText("100000원", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "월 정산 확정 검토", exact: true }).click();
   const confirm = page.getByRole("dialog", { name: "월 정산 확정", exact: true });
   await expect(confirm.getByRole("listitem").filter({ hasText: "employee" })).toContainText("버전 1");
@@ -30,18 +30,18 @@ for (const width of [1440, 1024, 390, 320]) test(`${width}px 확정·정정·취
   const dialog = page.getByRole("dialog", { name: "정산 별도 정정", exact: true });
   await expect(dialog).toContainText("employee · 2026-11 · 확정 원정산 버전 1");
   await expect(dialog).toContainText("등록된 별도 정정이 없습니다");
-  await pool.query("UPDATE payroll.compensation_contracts SET hourly_rate=20000 WHERE id='contract'");
+  await pool.query("UPDATE payroll.compensation_contracts SET base_salary=6000000 WHERE id='contract'");
   await dialog.getByRole("button", { name: "최신 근거로 정정 비교 계산", exact: true }).click();
-  await expect(dialog.getByLabel("정정 비교 결과")).toContainText("이번 차액: 110000원");
-  await dialog.getByLabel("정정 사유", { exact: true }).fill("과거 적용 시급 변경");
+  await expect(dialog.getByLabel("정정 비교 결과")).toContainText("이번 차액: 100000원");
+  await dialog.getByLabel("정정 사유", { exact: true }).fill("계약 기본급 변경");
   await dialog.getByRole("button", { name: "닫기", exact: true }).click();
   await filters.getByRole("button", { name: "적용 조건 새로고침", exact: true }).click();
   await expect(page.getByText("조회 중입니다.", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "선택 정산 별도 정정", exact: true }).click();
-  await expect(dialog.getByLabel("정정 사유", { exact: true })).toHaveValue("과거 적용 시급 변경");
+  await expect(dialog.getByLabel("정정 사유", { exact: true })).toHaveValue("계약 기본급 변경");
   await dialog.getByRole("button", { name: "별도 정정 기록", exact: true }).click();
   await expect(dialog.getByRole("status")).toContainText("별도 정정을 기록했습니다");
-  await expect(dialog).toContainText("220000원");
+  await expect(dialog).toContainText("200000원");
   await dialog.getByRole("button", { name: "이 기록 정정 취소", exact: true }).click();
   await dialog.getByLabel("취소 사유", { exact: true }).fill("근거 재검토");
   await dialog.getByRole("button", { name: "정정 취소 기록", exact: true }).click();
@@ -54,10 +54,10 @@ for (const width of [1440, 1024, 390, 320]) test(`${width}px 확정·정정·취
   await detail.getByRole("button", { name: "상세 닫기 · 목록으로", exact: true }).click();
   await expect(filters.getByLabel("이름·내용 검색")).toHaveValue("검색어없음");
   await expect(page.getByLabel("적용된 조회 조건")).toContainText("검색: employee");
-  await expect(list.getByText("110000원", { exact: true })).toBeVisible();
+  await expect(list.getByText("100000원", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const amounts = (await pool.query("SELECT amount FROM payroll.payroll_adjustments ORDER BY created_at")).rows.map(r => r.amount);
-  expect(amounts).toEqual(["110000", "-110000"]);
+  expect(amounts).toEqual(["100000", "-100000"]);
 });
 test("입력 변경 충돌·미확정·빈 결과를 표시한다", async ({ page }) => {
   await login(page); await page.goto("/admin/settlements");
@@ -67,10 +67,10 @@ test("입력 변경 충돌·미확정·빈 결과를 표시한다", async ({ pag
   await page.getByRole("region", { name: "정산 목록 · 직원별 최신 버전", exact: true }).getByRole("button", { name: /정산 선택/ }).click();
   await page.getByRole("button", { name: "선택 정산 별도 정정", exact: true }).click();
   const d = page.getByRole("dialog", { name: "정산 별도 정정", exact: true });
-  await pool.query("UPDATE payroll.compensation_contracts SET hourly_rate=20000");
+  await pool.query("UPDATE payroll.compensation_contracts SET base_salary=6000000");
   await d.getByRole("button", { name: "최신 근거로 정정 비교 계산", exact: true }).click();
   await d.getByLabel("정정 사유", { exact: true }).fill("변경 검토");
-  await pool.query("UPDATE payroll.compensation_contracts SET hourly_rate=15000");
+  await pool.query("UPDATE payroll.compensation_contracts SET base_salary=4500000");
   await d.getByRole("button", { name: "별도 정정 기록", exact: true }).click(); await expect(d.getByRole("alert")).toContainText("계산 입력이 변경");
   await expect(d.getByLabel("정정 사유", { exact: true })).toHaveValue("변경 검토");
   await pool.query("UPDATE work_policies SET settings='{}'");

@@ -64,7 +64,7 @@ async function main() {
       await tx.insert(s.workPolicies).values({ id: policyId, name: "합성 자율출근 정책", version: 1, effectiveFrom: from });
       await tx.insert(s.employeePolicyAssignments).values(people.map(p => ({ id: randomUUID(), employeeId: p.id, workPolicyId: policyId, effectiveFrom: from })));
       await tx.insert(s.compensationContracts).values(people.filter(p => !p.admin).map((p, index) => ({
-        id: randomUUID(), employeeId: p.id, effectiveFrom: from, hourlyRate: String(13_000 + index * 500),
+        id: randomUUID(), employeeId: p.id, effectiveFrom: from, baseSalary: String(2_800_000 + index * 50_000), overtimeHourlyRate: String(20_000 + index * 500),
       })));
       await tx.insert(s.workplaces).values({ id: workplaceId, name: "합성 서울 근무지", latitude: "37.5665", longitude: "126.9780", gpsRadiusMeters: 100 });
       await tx.insert(s.workplaceIpRanges).values({ id: randomUUID(), workplaceId, ipNetwork: "192.0.2.0/24" });

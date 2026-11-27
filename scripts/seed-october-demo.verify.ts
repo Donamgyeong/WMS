@@ -30,7 +30,7 @@ export async function verifyOctoberDemo(tx: Tx, password: string) {
       (select count(*)::int from leave_records where leave_type = 'ANNUAL') as annual_leaves,
       (select count(*)::int from leave_records where leave_type = 'HALF_DAY') as half_day_leaves,
       (select count(*)::int from payroll.compensation_contracts
-        where hourly_rate > 0 and allocation_policy = 'UNDECIDED' and fixed_overtime_allowance is null) as contracts,
+        where base_salary > 0 and overtime_hourly_rate > 0 and included_overtime_minutes = 960 and hourly_rate is null and fixed_overtime_allowance is null) as contracts,
       (select count(*)::int from payroll.payroll_finalizations) as finalizations
   `);
   for (const [key, expected] of Object.entries({

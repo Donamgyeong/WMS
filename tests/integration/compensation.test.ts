@@ -7,24 +7,27 @@ const { getDb } = await import("../../src/db");
 const { getCompensation, changeCompensation } = await import("../../src/modules/payroll/service");
 const db = getDb();
 const admin: Principal = { userId: "admin", employeeId: "admin", name: "admin", email: "admin@example.com", roles: ["ADMIN"], departmentIds: [], mustChangePassword: false };
-const body = { effectiveFrom: "2026-01-01", hourlyRate: "12000.123456789", reason: "초기 등록" };
+const body = { effectiveFrom: "2026-01-01", baseSalary: "3000000.5", overtimeHourlyRate: "15000.123456789", reason: "초기 등록" };
 async function save(kind: "contracts", values = {}, id?: string) { return changeCompensation(db, admin, "employee", kind, id, { ...body, revision: (await getCompensation(db, admin, "employee")).revision, ...values }); }
 beforeEach(async () => { await seed(pool); await pool.query("TRUNCATE payroll.payroll_periods CASCADE"); });
 afterAll(async () => { await pool.end(); await (globalThis as unknown as { wmsPool?: import("pg").Pool }).wmsPool?.end(); });
-it("시급 변경 시 기존 금액과 감사 이력을 보존한다", async () => {
+it("기본급·연장 시급 변경 시 기존 금액과 감사 이력을 보존한다", async () => {
   const first = await save("contracts");
-  await save("contracts", { effectiveFrom: "2026-12-01", hourlyRate: "14000" }, first.id);
+  await save("contracts", { effectiveFrom: "2026-12-01", baseSalary: "3200000", overtimeHourlyRate: "16000" }, first.id);
   const data = await getCompensation(db, admin, "employee");
-  expect(data.contracts.map(r => [r.hourlyRate, r.effectiveTo])).toEqual([["12000.123456789", "2026-12-01"], ["14000", null]]);
+  expect(data.contracts.map(r => [r.baseSalary, r.overtimeHourlyRate, r.effectiveTo])).toEqual([["3000000.5", "15000.123456789", "2026-12-01"], ["3200000", "16000", null]]);
+  expect(data.contracts.every(r => r.hourlyRate === null && r.fixedOvertimeAllowance === null)).toBe(true);
   expect((await pool.query("select metadata from payroll.audit_logs where target_id='employee'")).rows).toHaveLength(2);
 });
-it("고정 연장수당 미입력은 0원으로 저장하고 960분·미정 정책을 유지한다", async () => {
+it("포함 연장시간은 계약별로 입력하고 미입력은 960분이며 종전 시급·고정수당 입력은 거절한다", async () => {
   const first = await save("contracts");
-  await save("contracts", { effectiveFrom: "2026-12-01", fixedOvertimeAllowance: "" }, first.id);
+  await save("contracts", { effectiveFrom: "2026-12-01", includedOvertimeMinutes: 600 }, first.id);
   const data = await getCompensation(db, admin, "employee");
-  expect(data.contracts.map(c => c.fixedOvertimeAllowance)).toEqual(["0", "0"]);
-  expect(data.contracts.every(c => c.includedOvertimeMinutes === 960 && c.allocationPolicy === "UNDECIDED")).toBe(true);
-  await expect(save("contracts", { includedOvertimeMinutes: 100 })).rejects.toMatchObject({ status: 400 });
+  expect(data.contracts.map(c => c.includedOvertimeMinutes)).toEqual([960, 600]);
+  expect(data.contracts.every(c => c.allocationPolicy === "UNDECIDED")).toBe(true);
+  for (const includedOvertimeMinutes of [-1, 1.5, "x", 44641]) await expect(save("contracts", { effectiveFrom: "2027-01-01", includedOvertimeMinutes })).rejects.toMatchObject({ status: 400 });
+  await expect(save("contracts", { effectiveFrom: "2027-01-01", hourlyRate: "10000" })).rejects.toMatchObject({ status: 400 });
+  await expect(save("contracts", { effectiveFrom: "2027-01-01", fixedOvertimeAllowance: "10000" })).rejects.toMatchObject({ status: 400 });
 });
 it("동시 요청은 하나만 저장하고 오래된 버전과 중복 기간을 거절한다", async () => {
   const revision = (await getCompensation(db, admin, "employee")).revision;
@@ -60,9 +63,9 @@ it("과거 변경의 정산 영향을 반환하고 확정 스냅샷을 보존한
   expect(result.affected).toEqual([{ id: "c", status: "FINALIZED", from: "2026-11-01", to: "2026-12-01" }]);
   expect((await pool.query("select * from payroll.payroll_calculations where id='c'")).rows).toEqual(before);
 });
-it("계약 시급은 필수 양수이며 별도 시급 등록은 종료한다", async () => {
-  for (const hourlyRate of [undefined, null, "", "0", "-1", "NaN"]) {
-    await expect(save("contracts", { hourlyRate })).rejects.toMatchObject({ status: 400 });
+it("기본급과 연장 시급은 필수 양수이며 별도 시급 등록은 종료한다", async () => {
+  for (const field of ["baseSalary", "overtimeHourlyRate"]) for (const value of [undefined, null, "", "0", "-1", "NaN"]) {
+    await expect(save("contracts", { [field]: value })).rejects.toMatchObject({ status: 400 });
   }
   await expect(changeCompensation(db, admin, "employee", "hourly-rates", undefined, body)).rejects.toMatchObject({ status: 410 });
   expect((await getCompensation(db, admin, "employee")).contracts).toHaveLength(0);

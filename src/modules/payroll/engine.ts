@@ -1,18 +1,30 @@
 import { defaultSettings, type PolicySettings } from "@/modules/policy/settings";
 import * as m from "./money";
-export const PAYROLL_ENGINE_VERSION = "payroll-v2-contract-rate";
+/**
+ * 월 임금 = 기본급(일할) + 추가 연장수당.
+ * 기본급에는 계약 포함 연장시간이 들어 있고, 초과 연장분만 계약 연장 시급(1.5배 포함 최종 단가)으로 추가 지급한다.
+ * 야간 연장은 통상시급(연장 시급 ÷ 일반 연장 배율)에 야간 연장 추가 가산 배율을 곱한 금액을 더한다.
+ */
+export const PAYROLL_ENGINE_VERSION = "payroll-v3-base-salary";
 export type WageSegment = {
   sourceSessionId: string; startedAt: Date; endedAt: Date;
   isOvertime: boolean | null; isNight: boolean | null; isHolidayWork: boolean | null;
-  hourlyRate: string | null; contractId: string | null; policyId: string | null;
+  contractId: string | null; policyId: string | null;
   regularMultiplier: string; overtimeMultiplier: string; nightOvertimeMultiplier: string;
   unresolvedReasons: string[];
 };
+/** 기본급 일할 근거. payableDays = coveredDays − 무급휴가일 − 결근일. */
+export type Proration = { monthDays: number; coveredDays: number; unpaidLeaveDates: string[]; absentDates: string[]; payableDays: number };
 export type WageInput = {
   segments: WageSegment[]; settings: PolicySettings; includedMinutes: number;
-  fixedAllowance: string | null; unresolvedReasons: string[];
+  baseSalary: string | null; overtimeRate: string | null; proration: Proration | null;
+  unresolvedReasons: string[];
   warnings?: { code: "BREAK_REQUIREMENT_UNMET" | "WORK_REQUIREMENT_UNMET"; workDate: string; actualMinutes: number; requiredMinutes: number }[];
 };
+export function prorationFor(monthDays: number, coveredDays: number, unpaidLeaveDates: string[], absentDates: string[]): Proration {
+  const deducted = new Set([...unpaidLeaveDates, ...absentDates]).size;
+  return { monthDays, coveredDays, unpaidLeaveDates, absentDates, payableDays: Math.max(0, coveredDays - deducted) };
+}
 export function calculatePayroll(input: WageInput) {
   const settings = { ...defaultSettings, ...input.settings };
   const reasons = new Set(input.unresolvedReasons);
@@ -22,45 +34,36 @@ export function calculatePayroll(input: WageInput) {
   if (!Number.isInteger(input.includedMinutes) || input.includedMinutes < 0) throw new Error("Invalid included minutes");
   const minutes = (ms: number) => String(ms / 60000);
   const zero = m.ratio(BigInt(0));
-  let regular = zero, statutory = zero, excluded = zero;
+  const rate = input.overtimeRate === null ? null : m.decimal(input.overtimeRate);
   let actualMs = 0, overtimeMs = 0, nightMs = 0, eligibleMs = 0;
-  let overtimeKnown = true, nightKnown = true, regularKnown = true;
+  let overtimeKnown = true, nightKnown = true;
   const lines = segments.map((s, i) => {
     const ms = s.endedAt.getTime() - s.startedAt.getTime();
     if (!Number.isSafeInteger(ms) || ms <= 0 || i && s.startedAt < segments[i - 1].endedAt) throw new Error("Invalid or overlapping wage segments");
     actualMs += ms;
     s.unresolvedReasons.forEach(r => { if (r !== "BREAK_REQUIREMENT_UNMET") reasons.add(r); });
-    if (s.isOvertime === null) { overtimeKnown = false; regularKnown = false; reasons.add("OVERTIME_CLASSIFICATION"); }
-    if (s.isOvertime) { overtimeMs += ms; if (s.isNight) nightMs += ms; if (s.isNight === null) nightKnown = false; }
-    if (s.hourlyRate === null) reasons.add("HOURLY_RATE_MISSING");
+    if (s.isOvertime === null) { overtimeKnown = false; reasons.add("OVERTIME_CLASSIFICATION"); }
+    if (s.isOvertime) { overtimeMs += ms; if (s.isNight) nightMs += ms; if (s.isNight === null) { nightKnown = false; reasons.add("NIGHT_CLASSIFICATION"); } }
     if (s.isHolidayWork === null) reasons.add("HOLIDAY_CLASSIFICATION");
-    let multiplier: m.Rational | null = s.isOvertime === null ? null : s.isOvertime ? (s.isNight === null ? null : m.decimal(s.isNight ? s.nightOvertimeMultiplier : s.overtimeMultiplier)) : m.decimal(s.regularMultiplier);
-    if (s.isOvertime && s.isNight === null) reasons.add("NIGHT_CLASSIFICATION");
-    if (!s.isOvertime && s.isNight !== false) {
-      if (s.isNight === null || settings.nonOvertimeNight === "UNDECIDED" || settings.nonOvertimeNight === "ADD_PREMIUM" && settings.nightPremium === null) { multiplier = null; reasons.add("NON_OVERTIME_NIGHT_UNDECIDED"); }
-      else if (settings.nonOvertimeNight === "ADD_PREMIUM") multiplier = multiplier && m.add(multiplier, m.decimal(settings.nightPremium!));
-    }
-    if (s.isHolidayWork) {
-      if (settings.holidayMultiplier === null || settings.holidayCombination === "UNDECIDED") { multiplier = null; reasons.add("HOLIDAY_MULTIPLIER_UNDECIDED"); }
-      else multiplier = multiplier && m.add(multiplier, m.sub(m.decimal(settings.holidayMultiplier), m.ratio(BigInt(1))));
-      if (s.isOvertime && settings.holidayInclusion === "UNDECIDED") reasons.add("HOLIDAY_INCLUSION_UNDECIDED");
-    }
-    if (s.isHolidayWork === null) multiplier = null;
-    const amount = multiplier && s.hourlyRate ? m.mul(m.mul(m.decimal(s.hourlyRate), multiplier), m.ratio(BigInt(ms), BigInt(3_600_000))) : null;
-    if (!s.isOvertime && s.isOvertime !== null) {
-      if (!amount) regularKnown = false; else regular = m.add(regular, amount);
-    }
-    if (s.isOvertime && amount) statutory = m.add(statutory, amount);
+    // 휴일근로는 정책의 휴일 가산 비율을 적용한다. 비율이 없으면 금액을 확정하지 않는다.
+    if (s.isHolidayWork && settings.holidayPremium === null) reasons.add("HOLIDAY_PREMIUM_UNDECIDED");
+    if (s.isHolidayWork && s.isOvertime && settings.holidayInclusion === "UNDECIDED") reasons.add("HOLIDAY_INCLUSION_UNDECIDED");
+    // 휴일 연장은 정책이 ‘포괄 포함’일 때만 기본급 포함 연장시간을 사용한다.
     const eligible = s.isOvertime === true && (s.isHolidayWork === false || s.isHolidayWork === true && settings.holidayInclusion === "INCLUDE");
     if (eligible) eligibleMs += ms;
-    return { ...s, durationMinutes: minutes(ms), multiplier: multiplier ? m.terminating(multiplier) : null, grossAmount: amount ? m.terminating(amount) : null, exactAmount: amount ? m.exact(amount) : null, includedMinutes: null as string | null, payableMinutes: null as string | null, additionalAmount: null as string | null, ms, amount, eligible };
+    return { ...s, durationMinutes: minutes(ms), hourlyRate: s.isOvertime ? input.overtimeRate : null, multiplier: null as string | null, grossAmount: null as string | null, exactAmount: null as { numerator: string; denominator: string } | null, includedMinutes: null as string | null, payableMinutes: null as string | null, additionalAmount: null as string | null, ms, eligible, amount: null as m.Rational | null, payableAmount: null as m.Rational | null };
   });
   const inclusionKnown = overtimeKnown && !lines.some(l => l.isOvertime && (l.isHolidayWork === null || l.isHolidayWork && settings.holidayInclusion === "UNDECIDED"));
   const includedMs = Math.min(eligibleMs, input.includedMinutes * 60000);
-  if (settings.allocation === "UNDECIDED") reasons.add("ALLOCATION_UNDECIDED");
-  if (settings.allowanceComparison === "UNDECIDED") reasons.add("ALLOWANCE_COMPARISON_UNDECIDED");
+  // 야간 연장 추가 단가: 통상시급 환산(연장 시급 ÷ 연장 배율) × 추가 가산 배율.
+  const nightUnit = (line: (typeof lines)[number]) => rate && settings.nightOvertimeAddition !== null && m.decimal(line.overtimeMultiplier).n > BigInt(0) ? m.mul(m.div(rate, m.decimal(line.overtimeMultiplier)), m.decimal(settings.nightOvertimeAddition)) : null;
+  // 휴일 가산 단가: 통상시급 환산(연장 시급 ÷ 연장 배율) × 휴일 가산 비율. 야간 가산과 독립이라 함께 적용된다.
+  const holidayUnit = (line: (typeof lines)[number]) => rate && settings.holidayPremium !== null && m.decimal(line.overtimeMultiplier).n > BigInt(0) ? m.mul(m.div(rate, m.decimal(line.overtimeMultiplier)), m.decimal(settings.holidayPremium)) : null;
+  // 포함 시간이 모자라지 않거나 한 종류의 연장만 있으면 배정 순서는 금액에 영향이 없다.
+  const eligibleLines = lines.filter(l => l.eligible);
+  const orderMatters = eligibleLines.some(l => l.isNight) && eligibleLines.some(l => !l.isNight) && eligibleMs > includedMs;
+  if (settings.allocation === "UNDECIDED" && orderMatters) reasons.add("ALLOCATION_UNDECIDED");
   if (settings.rounding === "UNDECIDED") reasons.add("ROUNDING_UNDECIDED");
-  if (input.fixedAllowance === null) reasons.add("FIXED_ALLOWANCE_MISSING");
   if (settings.monthAttribution === "UNDECIDED") reasons.add("MONTH_ATTRIBUTION_UNDECIDED");
   const ordered = [...lines].sort((a, b) => {
     if (settings.allocation === "GENERAL_FIRST" || settings.allocation === "NIGHT_FIRST") {
@@ -70,29 +73,73 @@ export function calculatePayroll(input: WageInput) {
     return a.startedAt.getTime() - b.startedAt.getTime();
   });
   let remaining = includedMs;
+  let additional = zero, payableOvertimeMs = 0;
+  let additionalKnown = true;
   for (const line of ordered) {
-    if (!line.isOvertime) { if (line.isOvertime === false) { line.includedMinutes = "0"; line.payableMinutes = line.durationMinutes; line.additionalAmount = "0"; } continue; }
-    if (!inclusionKnown || settings.allocation === "UNDECIDED") continue;
+    if (!line.isOvertime) {
+      if (line.isOvertime === false) { line.includedMinutes = "0"; line.payableMinutes = line.durationMinutes; line.additionalAmount = "0"; }
+      // 연장이 아닌 근로: 기본급에 포함되며 야간 가산(선택)과 휴일 가산만 통상시급 환산액으로 더한다.
+      if (line.isOvertime === false) {
+        let extra = zero, applied = false, ok = true;
+        const hours = m.ratio(BigInt(line.ms), BigInt(3_600_000));
+        if (line.isNight !== false) {
+          if (line.isNight === null || settings.nonOvertimeNight === "UNDECIDED" || settings.nonOvertimeNight === "ADD_PREMIUM" && settings.nightPremium === null) { reasons.add("NON_OVERTIME_NIGHT_UNDECIDED"); ok = false; }
+          else if (settings.nonOvertimeNight === "ADD_PREMIUM") {
+            if (!rate) { reasons.add("OVERTIME_RATE_MISSING"); ok = false; }
+            else { extra = m.add(extra, m.mul(m.mul(m.div(rate, m.decimal(line.overtimeMultiplier)), m.decimal(settings.nightPremium!)), hours)); applied = true; }
+          }
+        }
+        if (line.isHolidayWork) {
+          const unit = holidayUnit(line);
+          if (!unit) { if (!rate) reasons.add("OVERTIME_RATE_MISSING"); ok = false; }
+          else { extra = m.add(extra, m.mul(unit, hours)); applied = true; }
+        }
+        if (!ok) additionalKnown = false;
+        else if (applied) { additional = m.add(additional, extra); line.additionalAmount = m.terminating(extra); line.exactAmount = m.exact(extra); line.payableAmount = extra; }
+      }
+      continue;
+    }
+    if (!inclusionKnown) continue;
     const included = line.eligible ? Math.min(remaining, line.ms) : 0;
     remaining -= included;
+    const payableMs = line.ms - included;
+    payableOvertimeMs += payableMs;
     line.includedMinutes = minutes(included);
-    // Serialized NUMERIC minute values must satisfy the DB allocation identity exactly.
     line.payableMinutes = m.terminating(m.sub(m.decimal(line.durationMinutes), m.decimal(line.includedMinutes!)));
-    if (line.amount) {
-      const payable = m.mul(line.amount, m.ratio(BigInt(line.ms - included), BigInt(line.ms)));
-      excluded = m.add(excluded, payable); line.additionalAmount = m.terminating(payable);
+    // 단가·가산이 필요한 경우에만 누락을 미확정 사유로 올린다. 금액은 0으로 바꾸지 않는다.
+    const night = line.isNight === true, holiday = line.isHolidayWork === true;
+    const nu = night ? nightUnit(line) : zero, hu = holiday ? holidayUnit(line) : zero;
+    if (!rate || (night && !nu) || (holiday && !hu)) {
+      line.additionalAmount = null;
+      if (payableMs > 0) {
+        additionalKnown = false;
+        if (!rate) reasons.add("OVERTIME_RATE_MISSING");
+        else if (night && !nu) reasons.add("NIGHT_OVERTIME_ADDITION_UNDECIDED");
+        else reasons.add("HOLIDAY_PREMIUM_UNDECIDED");
+      }
+      continue;
     }
+    const perHour = m.add(m.add(rate, nu ?? zero), hu ?? zero);
+    line.amount = m.mul(perHour, m.ratio(BigInt(line.ms), BigInt(3_600_000)));
+    line.grossAmount = m.terminating(line.amount); line.exactAmount = m.exact(line.amount);
+    line.payableAmount = m.mul(perHour, m.ratio(BigInt(payableMs), BigInt(3_600_000)));
+    line.additionalAmount = m.terminating(line.payableAmount);
+    additional = m.add(additional, line.payableAmount);
   }
-  // Never waive a statutory shortfall merely because the time falls in the fixed allowance.
-  const fixed = input.fixedAllowance === null ? null : m.decimal(input.fixedAllowance);
-  const extra = fixed ? m.max(excluded, m.max(zero, m.sub(statutory, fixed))) : null;
+  // 기본급: 계약 월 기본급을 재직·계약 유효 일수에서 무급휴가·결근을 뺀 일수만큼 일할한다.
+  const base = input.baseSalary === null ? null : m.decimal(input.baseSalary);
+  if (base === null) reasons.add("BASE_SALARY_MISSING");
+  let prorated: m.Rational | null = null;
+  if (base !== null && input.proration) {
+    if (input.proration.monthDays <= 0) throw new Error("Invalid month days");
+    prorated = m.mul(base, m.ratio(BigInt(input.proration.payableDays), BigInt(input.proration.monthDays)));
+  }
   const unresolvedReasons = [...reasons].sort();
-  const resolved = unresolvedReasons.length === 0 && regularKnown && extra !== null;
-  const regularPay = regularKnown ? m.rounded(regular, settings.rounding) : null;
-  const additionalOvertimePay = resolved ? m.rounded(extra!, settings.rounding) : null;
-  const fixedPay = fixed ? m.rounded(fixed, settings.rounding) : null;
-  // Round monthly components once, then sum basic + contractual fixed allowance + additional.
-  const totalCalculatedPay = resolved && regularPay !== null && additionalOvertimePay !== null ? m.terminating(m.add(m.add(m.decimal(regularPay), m.decimal(additionalOvertimePay)), m.decimal(fixedPay!))) : null;
+  const resolved = unresolvedReasons.length === 0 && prorated !== null && additionalKnown && inclusionKnown;
+  const regularPay = prorated ? m.rounded(prorated, settings.rounding) : null;
+  const additionalOvertimePay = resolved ? m.rounded(additional, settings.rounding) : null;
+  // 월 항목(기본급·추가 연장수당)을 각각 한 번 반올림한 뒤 합산한다.
+  const totalCalculatedPay = resolved && regularPay !== null && additionalOvertimePay !== null ? m.terminating(m.add(m.decimal(regularPay), m.decimal(additionalOvertimePay))) : null;
   return {
     engineVersion: PAYROLL_ENGINE_VERSION, status: resolved ? "CALCULATED" as const : "UNRESOLVED" as const,
     actualWorkMinutes: minutes(actualMs),
@@ -100,15 +147,16 @@ export function calculatePayroll(input: WageInput) {
     overtimeMinutes: overtimeKnown ? minutes(overtimeMs) : null,
     nightOvertimeMinutes: overtimeKnown && nightKnown ? minutes(nightMs) : null,
     includedOvertimeMinutes: inclusionKnown ? minutes(includedMs) : null,
+    // 저장 시 NUMERIC 배정 합계 제약이 정확히 성립하도록 직렬화된 분 값끼리 뺀다.
     payableOvertimeMinutes: inclusionKnown ? m.terminating(m.sub(m.decimal(minutes(overtimeMs)), m.decimal(minutes(includedMs)))) : null,
     regularPay, additionalOvertimePay, totalCalculatedPay,
-    fixedAllowance: fixedPay,
-    grossPay: totalCalculatedPay,
-    statutoryOvertime: m.exact(statutory), excludedOvertime: m.exact(excluded), allowanceShortfall: fixed ? m.exact(m.max(zero, m.sub(statutory, fixed))) : null,
+    baseSalary: input.baseSalary, overtimeRate: input.overtimeRate, proration: input.proration,
+    // 구 계산과의 저장 호환을 위해 고정수당 항목은 항상 0이다(기본급에 포함).
+    fixedAllowance: "0",
     unresolvedReasons, warnings,
     lines: lines.map(line => {
-      const { ms, amount, eligible, ...output } = line;
-      void ms; void amount; void eligible;
+      const { ms, amount, payableAmount, eligible, ...output } = line;
+      void ms; void amount; void payableAmount; void eligible; void payableOvertimeMs;
       return output;
     }),
   };

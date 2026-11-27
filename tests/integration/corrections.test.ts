@@ -137,7 +137,7 @@ describe("근태 정정·알림 통합", () => {
     const after = await runPayroll(getDb(), actor("ADMIN"), "employee", "2026-11");
     expect(after.calculation.calculationVersion).toBe(2);
     expect(after.result!.actualWorkMinutes).toBe("540");
-    expect(before.calculation.totalCalculatedPay).toBe("110000");
+    expect(before.calculation.totalCalculatedPay).toBe("100000");
     expect((await pool.query("select * from payroll.payroll_calculations")).rowCount).toBe(2);
   });
 

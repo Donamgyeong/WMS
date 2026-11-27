@@ -141,6 +141,20 @@
       "when": 1795671327688,
       "tag": "0019_quarter-day-leave",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795755983146,
+      "tag": "0020_contract-base-salary",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795756142114,
+      "tag": "0021_payroll-v3-triggers",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,3 @@
+ALTER TABLE "payroll"."compensation_contracts" ADD COLUMN "base_salary" numeric;--> statement-breakpoint
+ALTER TABLE "payroll"."compensation_contracts" ADD COLUMN "overtime_hourly_rate" numeric;--> statement-breakpoint
+ALTER TABLE "payroll"."compensation_contracts" ADD CONSTRAINT "contract_salary_values" CHECK (("payroll"."compensation_contracts"."base_salary" IS NULL OR "payroll"."compensation_contracts"."base_salary">0) AND ("payroll"."compensation_contracts"."overtime_hourly_rate" IS NULL OR "payroll"."compensation_contracts"."overtime_hourly_rate">0));

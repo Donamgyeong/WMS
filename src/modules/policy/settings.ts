@@ -26,14 +26,18 @@ export const numberSettings = {
 export const decimalSettings = {
   holidayMultiplier: "휴일 배율 (기본 1 포함, 빈칸 미정)",
   nightPremium: "비연장 야간 가산 배율 (빈칸 미정)",
+  holidayPremium: "휴일근로 가산 비율 (예: 0.5 = 통상시급의 50% 추가, 0은 가산 없음, 빈칸 미정)",
+  nightOvertimeAddition: "야간 연장 추가 가산 배율 (기본 0.5, 22시 이후 연장분에 통상시급 기준 추가, 빈칸 미정)",
 } as const;
+/** 값이 생략된 소수 설정의 기본값. 빈 문자열·null을 명시하면 미정이다. */
+const decimalDefaults: Partial<Record<keyof typeof decimalSettings, string>> = { nightOvertimeAddition: "0.5" };
 export type PolicySettings = { [K in keyof typeof choices]: keyof (typeof choices)[K]["options"] } & { [K in keyof typeof numberSettings]: number | null } & { [K in keyof typeof decimalSettings]: string | null } & { restWeekdays: number[] };
 /** 휴무 요일(0=일요일~6=토요일). 기존 정책에는 값이 없으므로 종전 규칙인 토·일을 기본으로 한다. */
 export const DEFAULT_REST_WEEKDAYS: readonly number[] = [0, 6];
 export const weekdayLabels = ["일", "월", "화", "수", "목", "금", "토"] as const;
 /** 값이 생략된 숫자 설정의 기본값. 빈 문자열·null을 명시하면 미정이다. */
 const numberDefaults: Partial<Record<keyof typeof numberSettings, number>> = { quarterDayBreakMinutes: 30 };
-export const defaultSettings = { ...Object.fromEntries([...Object.keys(choices).map(k => [k, "UNDECIDED"]), ...Object.keys(numberSettings).map(k => [k, numberDefaults[k as keyof typeof numberSettings] ?? null]), ...Object.keys(decimalSettings).map(k => [k, null])]), restWeekdays: [...DEFAULT_REST_WEEKDAYS] } as PolicySettings;
+export const defaultSettings = { ...Object.fromEntries([...Object.keys(choices).map(k => [k, "UNDECIDED"]), ...Object.keys(numberSettings).map(k => [k, numberDefaults[k as keyof typeof numberSettings] ?? null]), ...Object.keys(decimalSettings).map(k => [k, decimalDefaults[k as keyof typeof decimalSettings] ?? null])]), restWeekdays: [...DEFAULT_REST_WEEKDAYS] } as PolicySettings;
 export class PolicySettingsError extends Error {}
 export function parseSettings(input: unknown): PolicySettings {
   if (input === undefined) return { ...defaultSettings };
@@ -61,14 +65,18 @@ export function parseSettings(input: unknown): PolicySettings {
   }
   for (const [key, label] of Object.entries(decimalSettings)) {
     const value = raw[key];
+    if (value === undefined && key in decimalDefaults) { result[key] = decimalDefaults[key as keyof typeof decimalDefaults]; continue; }
     if (value == null || value === "") { result[key] = null; continue; }
     if (typeof value !== "string" || value.length > 30 || !/^\d+(\.\d+)?$/.test(value) || Number(value) > 100 || (key === "holidayMultiplier" && Number(value) < 1)) throw new PolicySettingsError(`${label}을 확인하세요.`);
     result[key] = value;
   }
   return result as PolicySettings;
 }
+/** 기본급·연장 시급 모델에서 쓰지 않는 종전 설정. 값은 보존하되 미정 목록·화면에서 제외한다. */
+export const legacyKeys: readonly string[] = ["allowanceComparison", "holidayMultiplier", "holidayCombination"];
 export function unresolvedSettings(settings: PolicySettings) {
-  return Object.entries(settings).filter(([, v]) => v === "UNDECIDED" || v === null).map(([k]) => k.replace(/[A-Z]/g, c => `_${c}`).toUpperCase());
+  // 계약 기본급·연장 시급 모델에서는 고정수당 비교 정책을 사용하지 않는다.
+  return Object.entries(settings).filter(([k, v]) => !legacyKeys.includes(k) && (v === "UNDECIDED" || v === null)).map(([k]) => k.replace(/[A-Z]/g, c => `_${c}`).toUpperCase());
 }
 export const basePolicyFields = {
   clockInFrom: { label: "출근 시작 시각", default: "08:00", type: "time" },

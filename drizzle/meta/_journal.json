@@ -155,6 +155,13 @@
       "when": 1795756142114,
       "tag": "0021_payroll-v3-triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795757307525,
+      "tag": "0022_manual-leave-source",
+      "breakpoints": true
     }
   ]
 }

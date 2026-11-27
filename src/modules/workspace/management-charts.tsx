@@ -3,6 +3,7 @@ import { leaveLabel } from "@/modules/policy/leave";
 import { duration } from "@/modules/dashboard/domain";
 import { displayValue, nextDate, type ListFilters } from "./management-ui";
 import { CalendarEditor } from "@/modules/calendar/editor";
+import { LeaveEditor } from "@/modules/leave/editor";
 import { ActionDialog } from "./action-dialog";
 import type { ManagementData, ManagementRow } from "./management-types";
 
@@ -67,8 +68,9 @@ export function ScheduleGrid({ data, filters, employeeId, edit }: { data: Manage
     <section className="ws-day-detail" aria-label={`${selected} 일정`}>
       <header><h3>{selected} ({["일","월","화","수","목","금","토"][new Date(selected).getUTCDay()]})</h3><span className="ws-day-kind" data-kind={holidays.some(r => r.cells[0] === selected) ? "holiday" : dayLabel(selected) === "휴무일" ? "weekend" : "weekday"}>{dayLabel(selected)}</span></header>
       <div><h4>휴일</h4>{selectedHolidays.length ? <ul>{selectedHolidays.map(r => <li key={r.id}><strong>{r.cells[1]}</strong><span>출처 {displayValue(r.cells[6])}</span></li>)}</ul> : <p>등록된 휴일이 없습니다.</p>}</div>
-      <div><h4>휴가·반차</h4>{selectedLeaves.length ? <ul>{selectedLeaves.map(({ person, row }) => <li key={row.id}><strong>{person.name}</strong><span>{row.cells[1] === "HALF_DAY" ? "반차" : "휴가"} · {displayValue(row.cells[4])}</span></li>)}</ul> : <p>해당 날짜에 등록된 휴가·반차가 없습니다.</p>}</div>
+      <div><h4>휴가·반차</h4>{selectedLeaves.length ? <ul>{selectedLeaves.map(({ person, row }) => <li key={row.id}><strong>{person.name}</strong><span>{leaveLabel(String(row.cells[1]), String(row.cells[6] ?? ""))} · {displayValue(row.cells[4])}</span></li>)}</ul> : <p>해당 날짜에 등록된 휴가·반차가 없습니다.</p>}</div>
     </section>
     {edit && <ActionDialog title="공통 휴일 등록·변경"><CalendarEditor key={selected} initialDate={selected} onSaved={edit} /></ActionDialog>}
+    {edit && <ActionDialog title="휴가 등록·수정"><LeaveEditor key={`${selected}-${employeeId ?? ""}`} employees={data.employees} initialEmployeeId={employeeId} initialDate={selected} onSaved={edit} /></ActionDialog>}
   </section>;
 }

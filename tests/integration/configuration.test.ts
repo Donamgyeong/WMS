@@ -16,6 +16,17 @@ const future = (days: number) => new Date(Date.now() + days * 86400000).toISOStr
 beforeEach(async () => { await seed(pool); await seedAttendance(pool); });
 afterAll(async () => { await pool.end(); await (globalThis as unknown as { wmsPool?: import("pg").Pool }).wmsPool?.end(); });
 describe("조직·계정·정책·근무지 변경", () => {
+  it("이미 적용 중인 정책의 휴무 요일을 일요일만으로 수정하면 새 버전과 관리자 캘린더에 반영된다", async () => {
+    const { getManagement } = await import("../../src/modules/workspace/management-service");
+    const query = { from: "2026-11-01", to: "2026-12-01" };
+    expect((await getManagement(admin, "admin", "admin-calendar", query)).restWeekdays).toEqual({ rest: [0, 6], mixed: [] });
+    const body = { action: "policy.update", id: "standard", reason: "휴무 요일 변경", settings: { restWeekdays: [0] } };
+    const review = await change({ ...body, preview: true });
+    if (!("preview" in review)) throw new Error("정책 수정 영향 검토 결과가 없습니다.");
+    await change({ ...body, review: review.preview.revision });
+    expect((await pool.query("select settings->'restWeekdays' as rest, archived_at is null as active from work_policies order by version")).rows).toEqual([{ rest: null, active: false }, { rest: [0], active: true }]);
+    expect((await getManagement(admin, "admin", "admin-calendar", query)).restWeekdays).toEqual({ rest: [0], mixed: [] });
+  });
   it("수정한 정책을 검토한 기간의 원래 배정에만 적용하고 확정 정산을 보존한다", async () => {
     await pool.query("update work_policies set effective_to='2021-11-07' where id='standard'");
     await pool.query("insert into work_policies(id,name,version,effective_from) values('next','기본',2,'2021-11-07')");

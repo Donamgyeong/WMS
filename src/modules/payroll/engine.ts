@@ -13,17 +13,27 @@ export type WageSegment = {
   regularMultiplier: string; overtimeMultiplier: string; nightOvertimeMultiplier: string;
   unresolvedReasons: string[];
 };
-/** 기본급 일할 근거. payableDays = coveredDays − 무급휴가일 − 결근일. */
-export type Proration = { monthDays: number; coveredDays: number; unpaidLeaveDates: string[]; absentDates: string[]; payableDays: number };
+/** 주 의무 근로시간 부족 근거(주 단위 판정). 요일이 아니라 주간 총량으로 부족 시간을 공제한다. */
+export type WeeklyBasis = {
+  dailyMinutes: number; shortfallMinutes: number;
+  weeks: { weekStart: string; weekEnd: string; requiredMinutes: number; creditedMinutes: number; shortfallMinutes: number }[];
+  /** 아직 끝나지 않아 판정하지 못한 주의 시작일. */
+  pendingWeekStarts: string[];
+};
+/**
+ * 기본급 일할 근거. payableDays = coveredDays − 무급휴가일 − 결근일.
+ * 주 의무시간 정책을 쓰는 계산은 결근일 대신 weekly의 부족 시간(분)을 일 기본시간 비율로 추가 공제한다.
+ */
+export type Proration = { monthDays: number; coveredDays: number; unpaidLeaveDates: string[]; absentDates: string[]; payableDays: number; weekly?: WeeklyBasis };
 export type WageInput = {
   segments: WageSegment[]; settings: PolicySettings; includedMinutes: number;
   baseSalary: string | null; overtimeRate: string | null; proration: Proration | null;
   unresolvedReasons: string[];
   warnings?: { code: "BREAK_REQUIREMENT_UNMET" | "WORK_REQUIREMENT_UNMET"; workDate: string; actualMinutes: number; requiredMinutes: number }[];
 };
-export function prorationFor(monthDays: number, coveredDays: number, unpaidLeaveDates: string[], absentDates: string[]): Proration {
+export function prorationFor(monthDays: number, coveredDays: number, unpaidLeaveDates: string[], absentDates: string[], weekly?: WeeklyBasis): Proration {
   const deducted = new Set([...unpaidLeaveDates, ...absentDates]).size;
-  return { monthDays, coveredDays, unpaidLeaveDates, absentDates, payableDays: Math.max(0, coveredDays - deducted) };
+  return { monthDays, coveredDays, unpaidLeaveDates, absentDates, payableDays: Math.max(0, coveredDays - deducted), ...(weekly ? { weekly } : {}) };
 }
 export function calculatePayroll(input: WageInput) {
   const settings = { ...defaultSettings, ...input.settings };
@@ -132,7 +142,12 @@ export function calculatePayroll(input: WageInput) {
   let prorated: m.Rational | null = null;
   if (base !== null && input.proration) {
     if (input.proration.monthDays <= 0) throw new Error("Invalid month days");
-    prorated = m.mul(base, m.ratio(BigInt(input.proration.payableDays), BigInt(input.proration.monthDays)));
+    const { payableDays, monthDays, weekly } = input.proration;
+    // 주간 부족 시간은 일 기본시간 기준으로 일 단위 기본급에서 시간 비례 공제한다. 공제가 지급분을 넘으면 0이다.
+    const paidMinutes = weekly ? Math.max(0, payableDays * weekly.dailyMinutes - weekly.shortfallMinutes) : payableDays;
+    const perDay = weekly ? weekly.dailyMinutes : 1;
+    prorated = m.mul(base, m.ratio(BigInt(paidMinutes), BigInt(monthDays * perDay)));
+    if (weekly?.pendingWeekStarts.length) reasons.add("WEEKLY_REQUIRED_PENDING");
   }
   const unresolvedReasons = [...reasons].sort();
   const resolved = unresolvedReasons.length === 0 && prorated !== null && additionalKnown && inclusionKnown;

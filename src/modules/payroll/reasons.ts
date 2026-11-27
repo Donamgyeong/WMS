@@ -31,6 +31,8 @@ const labels: Record<string, string> = {
   POLICY_BOUNDARY_OR_MISSING: "근로 중 정책 변경 또는 적용 정책 누락을 확인하세요.",
   CORRECTION_REPLAY_PENDING: "승인된 근태 정정의 계산 반영이 필요합니다.",
   CALENDAR_TIMEZONE_UNSUPPORTED: "근무 캘린더의 시간대를 확인하세요.",
+  WEEKLY_REQUIRED_PENDING: "아직 끝나지 않은 주가 있어 주 의무 근로시간 부족 공제를 확정할 수 없습니다.",
+  WEEK_START_UNDECIDED: "주 의무 근로시간을 적용하려면 주 시작일 정책이 필요합니다.",
   NO_WORK_RECORDS: "정산 범위에 근로 기록이 없습니다.",
   OPEN_SESSION: "미종료 근무 기록을 확인하세요.",
   OPEN_BREAK: "휴게 종료 기록을 확인하세요.",

@@ -11,6 +11,7 @@ import { calculatePayroll, PAYROLL_ENGINE_VERSION, type WageSegment } from "./en
 import { isPayrollEmployee } from "./eligibility";
 import { CompensationError } from "./domain";
 import { computeProration } from "./proration";
+import { weekStartsFor } from "./weekly";
 import { COMMON_CALENDAR_ID } from "@/modules/calendar/common";
 type Db = ReturnType<typeof import("@/db").getDb>;
 export function monthRange(month: unknown) {
@@ -67,8 +68,37 @@ export async function evaluatePayroll(tx: Parameters<Parameters<Db["transaction"
   if (contract) {
     const [person] = await tx.select({ hiredAt: s.employees.hiredAt, terminatedAt: s.employees.terminatedAt }).from(s.employees).where(eq(s.employees.id, employeeId));
     const holidays = await tx.select({ holidayDate: s.holidays.holidayDate }).from(s.holidays).where(eq(s.holidays.calendarId, COMMON_CALENDAR_ID));
-    const leaves = await tx.select({ leaveType: s.leaveRecords.leaveType, startAt: s.leaveRecords.startAt, endAt: s.leaveRecords.endAt }).from(s.leaveRecords).where(and(eq(s.leaveRecords.employeeId, employeeId), eq(s.leaveRecords.approvedStatus, "APPROVED"), sql`${s.leaveRecords.startAt} < ${midnight(to)} and ${s.leaveRecords.endAt} > ${midnight(from)}`));
-    proration = computeProration({ from, to, contract, hiredAt: person?.hiredAt ?? null, terminatedAt: person?.terminatedAt ?? null, restWeekdays: settings.restWeekdays, holidays, workDates: new Set(sources.map(x => x.workDate)), leaves, today: workDate(new Date()) });
+    // 주 의무 근로시간 정책: 주 시작일이 정해져야 판정한다. 정해지지 않으면 종전 결근 규칙을 유지하고 미확정으로 표시한다.
+    const weeklyOn = settings.weeklyRequiredMinutes !== null && settings.weekStartsOn !== null;
+    if (settings.weeklyRequiredMinutes !== null && settings.weekStartsOn === null) reasons.add("WEEK_START_UNDECIDED");
+    // 월 경계에 걸친 주는 주 전체를 판정하므로 앞쪽 기록·휴가도 읽는다.
+    const weekStarts = weeklyOn ? weekStartsFor(from, to, settings.weekStartsOn!) : [];
+    const windowFrom = weekStarts[0] && weekStarts[0] < from ? weekStarts[0] : from;
+    const leaves = await tx.select({ leaveType: s.leaveRecords.leaveType, startAt: s.leaveRecords.startAt, endAt: s.leaveRecords.endAt }).from(s.leaveRecords).where(and(eq(s.leaveRecords.employeeId, employeeId), eq(s.leaveRecords.approvedStatus, "APPROVED"), sql`${s.leaveRecords.startAt} < ${midnight(to)} and ${s.leaveRecords.endAt} > ${midnight(windowFrom)}`));
+    let weekly: NonNullable<Parameters<typeof computeProration>[0]["weekly"]> | undefined;
+    if (weeklyOn) {
+      const policy = assignments[0].policy;
+      const workedMinutes = new Map<string, number>(), incompleteDates = new Set<string>();
+      const add = (day: string, minutes: number) => workedMinutes.set(day, (workedMinutes.get(day) ?? 0) + minutes);
+      const counted = new Set(sourceSnapshots.map(x => x.source.id));
+      for (const x of sourceSnapshots) add(x.source.workDate, x.calculation.actualWorkMinutes);
+      if (windowFrom < from) {
+        // 월 밖에 있는 주 앞부분의 근로 기록. 종료되지 않은 기록이 있으면 그 주는 미확정으로 둔다.
+        const extra = await tx.select().from(s.workSessions).where(and(eq(s.workSessions.employeeId, employeeId), eq(s.workSessions.calculationVersion, 1), sql`${s.workSessions.workDate} >= ${windowFrom}::date AND ${s.workSessions.workDate} < ${from}::date`));
+        for (const source of extra) {
+          if (counted.has(source.id)) continue;
+          const input = await loadInput(tx, source, source.clockOutAt ?? new Date());
+          if (input.events.at(-1)?.eventType !== "CLOCK_OUT") { incompleteDates.add(source.workDate); continue; }
+          add(source.workDate, calculate(input).actualWorkMinutes);
+        }
+      }
+      weekly = {
+        weekStartsOn: settings.weekStartsOn!, requiredMinutes: settings.weeklyRequiredMinutes!, dailyMinutes: policy.dailyWorkMinutes,
+        contracts, workedMinutes, incompleteDates,
+        leaveCredit: { ANNUAL: policy.dailyWorkMinutes, HALF_DAY: policy.dailyWorkMinutes - policy.halfDayWorkMinutes, QUARTER_DAY: policy.dailyWorkMinutes - policy.quarterDayWorkMinutes },
+      };
+    }
+    proration = computeProration({ from, to, contract, hiredAt: person?.hiredAt ?? null, terminatedAt: person?.terminatedAt ?? null, restWeekdays: settings.restWeekdays, holidays, workDates: new Set(sources.map(x => x.workDate)), leaves, today: workDate(new Date()), weekly });
     if (proration.coveredDays === 0) reasons.add("CONTRACT_MISSING");
   }
   // 새 지문(기본급·일할 근거)으로 구 엔진 계산이 재사용되지 않게 한다.

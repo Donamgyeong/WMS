@@ -21,6 +21,7 @@ export const numberSettings = {
   halfDayBreakMinutes: { label: "반차 휴게시간 (분, 빈칸 미정)", min: 0, max: 1440 },
   quarterDayBreakMinutes: { label: "반반차 휴게시간 (분, 기본 30, 빈칸 미정)", min: 0, max: 1440 },
   weekStartsOn: { label: "주 시작일 (0=일요일, 1=월요일, 빈칸 미정)", min: 0, max: 6 },
+  weeklyRequiredMinutes: { label: "주 의무 근로시간 (분, 예: 2400, 빈칸 미정)", min: 1, max: 10080 },
   weeklyAlertMinutes: { label: "주간 경보 기준 (분, 빈칸 미정)", min: 1, max: 10080 },
 } as const;
 export const decimalSettings = {

@@ -43,6 +43,15 @@ describe("하위 관리 화면 실제 데이터", () => {
       expect(JSON.stringify(result)).not.toMatch(/김직원|12,000원|기획 시안/);
     }
   });
+  it("관리자 휴일 캘린더는 배정된 정책의 휴무 요일을 제공한다", async () => {
+    const rest = async () => (await getManagement(admin, "admin", "admin-calendar", query)).restWeekdays;
+    expect(await rest()).toEqual({ rest: [0, 6], mixed: [] });
+    await pool.query(`update work_policies set settings = '{"restWeekdays":[0]}'::jsonb where id='standard'`);
+    expect(await rest()).toEqual({ rest: [0], mixed: [] });
+    await pool.query(`insert into work_policies(id,name,version,effective_from,settings) values('other','다른',1,'2020-01-01','{"restWeekdays":[0,6]}')`);
+    await pool.query(`update employee_policy_assignments set work_policy_id='other' where employee_id='admin'`);
+    expect(await rest()).toEqual({ rest: [0], mixed: [6] });
+  });
   it("직원·부서장·겸직자의 권한 우회와 타부서 직접 조회를 차단한다", async () => {
     await expect(getManagement(manager, "admin", "admin-contracts", query)).rejects.toMatchObject({ status: 403 });
     await expect(getManagement({ ...manager, roles: ["EMPLOYEE"] }, "team", "team-calendar", query)).rejects.toMatchObject({ status: 403 });

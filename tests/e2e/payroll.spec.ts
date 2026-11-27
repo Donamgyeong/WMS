@@ -8,9 +8,10 @@ test("모바일 정책 등록과 월 계산·멱등 저장·미확정 표시", a
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/login"); await page.getByLabel("회사 이메일").fill("admin@example.com"); await page.getByLabel("비밀번호", { exact: true }).fill(initialPassword); await page.getByRole("button", { name: "로그인", exact: true }).click(); await expect(page).toHaveURL(/\/me$/);
   await page.goto("/admin/settings");
-  await page.getByRole("region", { name: "근무 정책", exact: true }).getByRole("button", { name: /새 버전 만들기/ }).click();
+  await page.getByRole("region", { name: "근무 정책", exact: true }).getByRole("button", { name: /정책 만들기/ }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("포괄 포함시간 배정", { exact: true })).toHaveValue("CHRONOLOGICAL");
+  await dialog.getByLabel("정책명", { exact: true }).fill("기본");
   await dialog.getByLabel("포괄 포함시간 배정", { exact: true }).selectOption("NIGHT_FIRST");
   await dialog.getByLabel("반차 휴게시간 (분, 빈칸 미정)", { exact: true }).fill("0");
   const from = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);

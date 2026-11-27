@@ -65,7 +65,7 @@ test("상세 열기·닫기는 목록 페이지를 보존하고 새 조건 적�
 test("화면 목적에 맞는 필터와 계산 대상을 사용하고 새로고침이 편집 입력을 보존한다", async ({ page }) => {
   await login(page); await page.goto("/admin/settings");
   await expect(page.getByLabel("시작일", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "근무 정책", exact: true }).getByRole("button", { name: /새 버전 만들기/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "근무 정책", exact: true }).getByRole("button", { name: /정책 만들기/ })).toBeVisible();
   await expect(page.getByRole("region", { name: "정책 적용 이력", exact: true }).getByRole("button", { name: /재배정/ }).first()).toBeVisible();
   await page.goto("/admin/contracts?employeeId=employee");
   await expect(page.getByLabel("기준일", { exact: true })).toBeVisible();
@@ -87,7 +87,7 @@ test("화면 목적에 맞는 필터와 계산 대상을 사용하고 새로고�
 for (const width of [1440, 1024, 390, 320]) test(`관리자 공통 메뉴·정책 그룹·편집 모달 ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1000 }); await login(page); await page.goto("/admin/settings");
   await expect(page.getByRole("navigation", { name: "임금·정산 하위 메뉴" })).toHaveCount(0);
-  await page.getByRole("region", { name: "근무 정책", exact: true }).getByRole("button", { name: /새 버전 만들기/ }).click();
+  await page.getByRole("region", { name: "근무 정책", exact: true }).getByRole("button", { name: /정책 만들기/ }).click();
   const dialog = page.getByRole("dialog");
   for (const title of ["기본 근무·반차", "임금·연장·야간", "휴일", "승인·정정·주간 관리"]) await expect(dialog.getByRole("group", { name: title, exact: true })).toBeVisible();
   const box = await dialog.boundingBox(); expect(box!.x).toBeGreaterThanOrEqual(0); expect(box!.x + box!.width).toBeLessThanOrEqual(width);
@@ -155,7 +155,7 @@ test("달력은 조회 대상의 승인 휴가 인원을 중복 없이 표시한
   const day = page.getByRole("button", { name: /^2026-11-02 / });
   await expect(day).toContainText("승인 휴가·반차 1명");
   await page.getByLabel("직원", { exact: true }).selectOption("manager");
-  await page.getByRole("button", { name: "기간 조회" }).click();
+  await page.getByRole("button", { name: "월 조회" }).click();
   await expect(day).not.toContainText("휴가·반차");
   await page.unrouteAll({ behavior: "wait" });
 });

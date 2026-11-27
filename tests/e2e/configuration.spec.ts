@@ -44,7 +44,7 @@ test("관리자가 부서·직원을 등록하고 근무지와 정책을 편집�
   await expect(editor.getByRole("status").filter({ hasText: "저장했습니다" })).toContainText("저장했습니다");
   await expect(page.getByRole("region", { name: "근무지·접속 검증", exact: true })).toContainText("변경 본사");
   await page.getByRole("button", { name: "닫기", exact: true }).click();
-  await page.getByRole("region", { name: "근무 정책", exact: true }).getByRole("button", { name: /새 버전 만들기$/ }).first().click();
+  await page.getByRole("region", { name: "근무 정책", exact: true }).getByRole("button", { name: /정책 만들기$/ }).click();
   await editor.getByLabel("정책명", { exact: true }).fill("기본");
   const start = new Date(Date.now()+86400000*3).toISOString().slice(0,10);
   await editor.getByLabel("적용 시작일").fill(start);
@@ -64,8 +64,9 @@ for (const width of [1440, 1024, 390, 320]) {
     await page.goto("/admin/settings");
     const policies = page.getByRole("region", { name: "근무 정책", exact: true });
     await expect(policies.getByRole("button", { name: /수정 후 소급 적용/ })).toHaveCount(0);
-    await policies.getByRole("button", { name: "기본 새 버전 만들기", exact: true }).click();
+    await policies.getByRole("button", { name: /정책 만들기$/ }).click();
     const editor = page.getByRole("region", { name: "관리 데이터 편집" });
+    await editor.getByLabel("기존 정책에서 새 버전 생성").selectOption("기본");
     await editor.getByLabel("적용 시작일").fill("2021-11-04");
     const endField = editor.getByLabel("기존 정책 종료일 (제외)");
     await expect(endField).toHaveValue(end);
@@ -127,8 +128,9 @@ for (const width of [1440, 1024, 390, 320]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("button", { name: "닫기", exact: true }).click();
     await expect(policies).toContainText("7시간 30분");
-    await policies.getByRole("button", { name: "기본 새 버전 만들기", exact: true }).last().click();
-    await expect(minutes).toHaveValue("480");
+    await policies.getByRole("button", { name: /정책 만들기$/ }).click();
+    await editor.getByLabel("기존 정책에서 새 버전 생성").selectOption("기본");
+    await expect(minutes).toHaveValue("450");
     await page.getByRole("button", { name: "닫기", exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect((await pool.query("select version, daily_work_minutes from work_policies order by version")).rows).toEqual([
@@ -450,7 +452,7 @@ test("관리자는 종료된 근무의 정책 소급 영향을 검토하고 구�
   const dialog=page.getByRole("dialog");
   await dialog.getByLabel("배정 정책").selectOption("retro");
   await dialog.getByLabel("적용 시작일").fill("2024-11-04");
-  await dialog.getByLabel("적용 종료일 (제외)").fill("2024-11-06");
+  await dialog.getByLabel("적용 종료일 (제외, 비우면 무기한)").fill("2024-11-06");
   await dialog.getByLabel("소급 사유").fill("근무 정책 정정");
   await dialog.getByRole("button",{name:"소급 영향 확인"}).click();
   await expect(dialog).toContainText("종료 근무 1일");
@@ -468,21 +470,20 @@ for (const width of [1440, 1024, 390, 320]) {
     }
     await login(page);
     await page.goto("/admin/settings");
-    await page.getByRole("button", { name: "기본 v1 수정 후 소급 적용" }).click();
-    const dialog = page.getByRole("dialog", { name: "정책 수정 후 소급 적용" });
+    await page.getByRole("button", { name: "기본 v1 정책 수정" }).click();
+    const dialog = page.getByRole("dialog");
     const minutes = dialog.getByLabel("일 기본 실근로 (분)", { exact: true });
     await expect(minutes).toHaveValue("480");
     await minutes.fill("420");
-    await dialog.getByLabel("적용 시작일").fill("2024-11-04");
-    await dialog.getByLabel("적용 종료일 (제외)").fill("2024-11-06");
-    await dialog.getByLabel("소급 사유").fill("근무 시간 정정");
+    await dialog.getByLabel("수정 사유").fill("근무 시간 정정");
     await dialog.getByRole("button", { name: "소급 영향 확인" }).click();
     await expect(dialog).toContainText("종료 근무 1일");
+    // 영향 확인 후 설정을 바꾸면 다시 확인해야 적용할 수 있다.
     await minutes.fill("430");
-    await expect(dialog.getByRole("button", { name: "소급 적용", exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "정책 수정 적용" })).toHaveCount(0);
     await dialog.getByRole("button", { name: "소급 영향 확인" }).click();
-    await dialog.getByRole("button", { name: "소급 적용", exact: true }).click();
-    await expect(dialog.getByRole("status").filter({ hasText: "정책 소급 적용을 저장했습니다" })).toBeVisible();
+    await dialog.getByRole("button", { name: "정책 수정 적용" }).click();
+    await expect(dialog.getByRole("status").filter({ hasText: "정책을 수정했습니다" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await dialog.getByRole("button", { name: "닫기", exact: true }).click();
     await expect(dialog).toBeHidden();

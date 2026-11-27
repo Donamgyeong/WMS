@@ -6,6 +6,7 @@ out/
 !.env.production.example
 *.tsbuildinfo
 .DS_Store
+.claude
 
 test-results/
 playwright-report/

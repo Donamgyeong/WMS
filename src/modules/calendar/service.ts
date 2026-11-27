@@ -1,13 +1,13 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import * as s from "@/db/schema";
 import { authorize, type Principal } from "@/modules/identity/domain";
 import type { Tx } from "@/modules/worktime/repository";
 import { midnight } from "@/modules/worktime/engine";
 import { CalendarError, dayAfter, parseChange } from "./domain";
-import { COMMON_CALENDAR_ID, commonDay } from "./common";
+import { COMMON_CALENDAR_ID, commonDay, commonRestWeekdays } from "./common";
 import { parseSettings } from "@/modules/policy/settings";
 async function snapshot(db: Tx | ReturnType<typeof getDb>) {
   const calendars = await db.select().from(s.holidayCalendars).orderBy(asc(s.holidayCalendars.id));
@@ -100,11 +100,12 @@ export async function getPersonalCalendar(p: Principal, range: { from: string; t
   authorize(p);
   const db = getDb();
   const holidays = await db.select().from(s.holidays).where(and(eq(s.holidays.calendarId, COMMON_CALENDAR_ID), sql`${s.holidays.holidayDate} >= ${range.from}::date and ${s.holidays.holidayDate} < ${range.to}::date`)).orderBy(asc(s.holidays.holidayDate));
-  const assigned = await db.select({ from: s.employeePolicyAssignments.effectiveFrom, to: s.employeePolicyAssignments.effectiveTo, settings: s.workPolicies.settings }).from(s.employeePolicyAssignments).innerJoin(s.workPolicies, eq(s.employeePolicyAssignments.workPolicyId, s.workPolicies.id)).where(eq(s.employeePolicyAssignments.employeeId, p.employeeId));
+  // 직원 배정과 무관하게 해당 날짜에 유효한(보관되지 않은) 정책의 휴무 요일을 사용한다.
+  const policies = await db.select({ from: s.workPolicies.effectiveFrom, to: s.workPolicies.effectiveTo, settings: s.workPolicies.settings }).from(s.workPolicies).where(isNull(s.workPolicies.archivedAt));
   const schedules = [];
   for (let date = range.from; date < range.to; date = dayAfter(date)) {
-    const active = assigned.filter(a => a.from <= date && (!a.to || a.to > date));
-    const dayType = commonDay(date, holidays, active.length === 1 ? parseSettings(active[0].settings).restWeekdays : undefined);
+    const active = policies.filter(a => a.from <= date && (!a.to || a.to > date));
+    const dayType = commonDay(date, holidays, commonRestWeekdays(active.map(a => parseSettings(a.settings).restWeekdays)));
     schedules.push({ id: `common-${date}`, employeeId: p.employeeId, workDate: date, dayType, isWorkScheduled: dayType === "WORKDAY", requiredWorkMinutes: dayType === "WORKDAY" ? null : 0, holidayId: holidays.find(h => h.holidayDate === date)?.id ?? null });
   }
   const leaves = await db.select({ id: s.leaveRecords.id, leaveType: s.leaveRecords.leaveType, leavePart: s.leaveRecords.leavePart, startAt: s.leaveRecords.startAt, endAt: s.leaveRecords.endAt, approvedStatus: s.leaveRecords.approvedStatus }).from(s.leaveRecords).where(and(eq(s.leaveRecords.employeeId, p.employeeId), sql`${s.leaveRecords.startAt} < ${midnight(range.to)} and ${s.leaveRecords.endAt} > ${midnight(range.from)}`));

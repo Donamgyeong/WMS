@@ -21,6 +21,14 @@ describe("공통 캘린더", () => {
       expect(result.schedules.map(s=>s.isWorkScheduled)).toEqual([true,false,false,false,true]);
     }
   });
+  it("직원 배정과 무관하게 유효한 정책의 휴무 요일을 따른다", async () => {
+    await pool.query("TRUNCATE work_policies CASCADE");
+    await pool.query(`insert into work_policies(id,name,version,effective_from,settings) values('sunday','기본',1,'2020-01-01','{"restWeekdays":[0]}')`);
+    const result = await getPersonalCalendar(principal("employee"), {from:"2026-11-21",to:"2026-11-23"});
+    expect(result.schedules.map(s=>s.dayType)).toEqual(["WORKDAY","DAY_OFF"]); // 토 근무일, 일 휴무일
+    await pool.query("update work_policies set archived_at=now()");
+    expect((await getPersonalCalendar(principal("employee"), {from:"2026-11-21",to:"2026-11-22"})).schedules[0].dayType).toBe("DAY_OFF");
+  });
   it("개인 일정으로 공통 기준을 덮어쓰지 않는다", async () => {
     await pool.query("insert into work_schedules(id,employee_id,work_date,day_type,is_work_scheduled) values('legacy','employee','2026-11-19','HOLIDAY',false)");
     expect((await getPersonalCalendar(principal("employee"),{from:"2026-11-19",to:"2026-11-20"})).schedules[0].dayType).toBe("WORKDAY");

@@ -23,10 +23,15 @@ const effective = (v: { effectiveFrom: string; effectiveTo: string | null }) => 
 const numericMinutes = (v: string | null) => v === null ? null : Number(v);
 const minutes = (v: string | number | null) => v === null ? "미확정" : duration(Number(v));
 /** v3 계산의 기본급 일할 근거. 종전 계산에는 근거가 없어 "—"를 표시한다. */
+function weeklyText(w: { shortfallMinutes: number; weeks: { weekStart: string; weekEnd: string; requiredMinutes: number; creditedMinutes: number; shortfallMinutes: number }[]; pendingWeekStarts: string[] } | undefined) {
+  if (!w) return [];
+  const short = w.weeks.filter(x => x.shortfallMinutes > 0).map(x => `${x.weekStart}~${x.weekEnd} 의무 ${duration(x.requiredMinutes)} 중 ${duration(x.creditedMinutes)} 인정, ${duration(x.shortfallMinutes)} 부족`);
+  return [w.shortfallMinutes > 0 ? `주간 부족 ${duration(w.shortfallMinutes)} 공제 (${short.join("; ")})` : "주간 의무시간 충족", w.pendingWeekStarts.length ? `판정 전 주 ${w.pendingWeekStarts.join(", ")} (미확정)` : ""];
+}
 function prorationText(snapshot: unknown) {
-  const p = (snapshot as { result?: { proration?: { monthDays: number; payableDays: number; coveredDays: number; absentDates: string[]; unpaidLeaveDates: string[] } | null } } | null)?.result?.proration;
+  const p = (snapshot as { result?: { proration?: { monthDays: number; payableDays: number; coveredDays: number; absentDates: string[]; unpaidLeaveDates: string[]; weekly?: { dailyMinutes: number; shortfallMinutes: number; weeks: { weekStart: string; weekEnd: string; requiredMinutes: number; creditedMinutes: number; shortfallMinutes: number }[]; pendingWeekStarts: string[] } } | null } } | null)?.result?.proration;
   if (!p) return "—";
-  const extra = [p.absentDates.length ? `결근 ${p.absentDates.join(", ")}` : "", p.unpaidLeaveDates.length ? `무급휴가·휴직 ${p.unpaidLeaveDates.join(", ")}` : ""].filter(Boolean).join(" · ");
+  const extra = [p.absentDates.length ? `결근 ${p.absentDates.join(", ")}` : "", p.unpaidLeaveDates.length ? `무급휴가·휴직 ${p.unpaidLeaveDates.join(", ")}` : "", ...weeklyText(p.weekly)].filter(Boolean).join(" · ");
   return `${p.payableDays}/${p.monthDays}일 (재직·계약 ${p.coveredDays}일)${extra ? ` · ${extra}` : ""}`;
 }
 const money = (v: string | null) => v === null ? "미확정" : `${v}원`;

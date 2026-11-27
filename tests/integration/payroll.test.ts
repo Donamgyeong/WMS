@@ -230,3 +230,25 @@ it("공휴일 근무는 정책의 휴일 가산 비율로 추가 지급하며 �
   await finalizePeriod(db, admin, preview.period!.id, { revision: preview.revision, calculationIds: preview.targets.map(x => x.calculationId) });
   expect((await pool.query("SELECT status FROM payroll.payroll_calculations WHERE id=$1", [full.calculation.id])).rows[0].status).toBe("FINALIZED");
 });
+it("주 의무 근로시간 정책: 평일에 채우면 토요일 무기록은 공제하지 않고 부족한 주는 시간 비례로 공제한다", async () => {
+  const set = (extra: Record<string, unknown>) => pool.query("UPDATE work_policies SET settings=$1::jsonb WHERE id='standard'", [JSON.stringify({ ...payrollSettings, restWeekdays: [0], ...extra })]);
+  await setEmployment(pool, "2020-01-01", null);
+  // 11/2(월)~11/6(금) 8시간씩. 11/13에는 시드의 10시간 근무가 있다.
+  for (const d of ["02", "03", "04", "05", "06"]) await addPayrollSource(pool, `week-${d}`, `2026-11-${d}`, `2026-11-${d}T18:00:00+09:00`);
+  await set({ weeklyRequiredMinutes: 2400, weekStartsOn: 1 });
+  const r = await runPayroll(db, admin, "employee", "2026-11");
+  const weekly = (r.result?.proration as { weekly?: { weeks: { weekStart: string; requiredMinutes: number; creditedMinutes: number; shortfallMinutes: number }[] } }).weekly!;
+  const w = (start: string) => weekly.weeks.find(x => x.weekStart === start)!;
+  expect(r.result?.proration?.absentDates).toEqual([]);
+  expect(w("2026-11-02")).toMatchObject({ requiredMinutes: 2400, creditedMinutes: 2400, shortfallMinutes: 0 });
+  // 11/9~11/15 주: 금요일(11/13) 하루만 근무했으므로 일 기본시간 상한 480분만 인정한다.
+  expect(w("2026-11-09")).toMatchObject({ creditedMinutes: 480, shortfallMinutes: 1920 });
+  // 지급액: 30일 기준 하루 100,000원 → 부족 시간만큼 시간 비례 공제.
+  const totalShort = weekly.weeks.reduce((n, x) => n + x.shortfallMinutes, 0);
+  expect(r.calculation.regularPay).toBe(String(Math.max(0, Math.round(3_000_000 - 100_000 * totalShort / 480))));
+  // 주 시작일 정책이 비어 있으면 종전 결근 규칙으로 되돌리고 미확정으로 표시한다.
+  await set({ weeklyRequiredMinutes: 2400 });
+  const undecided = await runPayroll(db, admin, "employee", "2026-11");
+  expect(undecided.calculation.unresolvedReasons).toContain("WEEK_START_UNDECIDED");
+  expect((undecided.result?.proration as { weekly?: unknown }).weekly).toBeUndefined();
+});

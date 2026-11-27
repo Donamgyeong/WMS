@@ -27,3 +27,23 @@ it("선택한 날짜 상세는 요일·구분과 휴일·휴가 항목을 나누
   expect(holiday).toContain("<strong>창립기념일</strong>");
   expect(holiday).toContain('data-kind="holiday">창립기념일');
 });
+
+it("휴무 요일 정책 요약은 공통 휴무와 정책별 상이 요일을 구분하고 정책이 없으면 토·일을 쓴다", async () => {
+  const { summarizeRestWeekdays } = await import("./management-ui");
+  expect(summarizeRestWeekdays([])).toEqual({ rest: [0, 6], mixed: [] });
+  expect(summarizeRestWeekdays([[0]])).toEqual({ rest: [0], mixed: [] });
+  expect(summarizeRestWeekdays([[0, 6], [0]])).toEqual({ rest: [0], mixed: [6] });
+});
+
+it("관리자 월간 캘린더는 정책의 휴무 요일을 휴무일로, 정책별 상이 요일은 별도로 표시한다", async () => {
+  const { ScheduleGrid } = await import("./management-charts");
+  const filters = { search: "", department: "", status: "" };
+  // 2026-11-01 일, 11-07 토. 일요일만 공통 휴무, 토요일은 정책별 상이
+  const data = { asOf: "", from: "2026-11-01", to: "2026-12-01", employees: [], departments: [], sections: [], unavailable: [], restWeekdays: { rest: [0], mixed: [6] } };
+  const html = renderToStaticMarkup(createElement(ScheduleGrid, { data, filters, edit: async () => {} }));
+  expect(html).toContain('aria-label="2026-11-01 휴무일');
+  expect(html).toContain('aria-label="2026-11-07 정책별 상이');
+  expect(html).toContain('aria-label="2026-11-08 휴무일');
+  const onlySunday = renderToStaticMarkup(createElement(ScheduleGrid, { data: { ...data, restWeekdays: { rest: [0], mixed: [] } }, filters, edit: async () => {} }));
+  expect(onlySunday).toContain('aria-label="2026-11-07 근무일');
+});

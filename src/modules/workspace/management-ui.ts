@@ -11,6 +11,16 @@ export function matchesList(row: ManagementRow, filters: ListFilters, employees:
   if (filters.status && row.workDate && !row.cells.some(c => c.includes(filters.status))) return false;
   return !filters.search || row.cells.flatMap(c => [c, displayValue(c)]).join(" ").toLocaleLowerCase().includes(filters.search.trim().toLocaleLowerCase());
 }
+/** 정책별 휴무 요일 집합을 모든 정책 공통(rest)과 정책별 상이(mixed)로 요약한다. 정책이 없으면 종전 규칙(토·일)이다. */
+export function summarizeRestWeekdays(sets: readonly (readonly number[])[]): { rest: number[]; mixed: number[] } {
+  if (!sets.length) return { rest: [0, 6], mixed: [] };
+  const rest: number[] = [], mixed: number[] = [];
+  for (let day = 0; day < 7; day++) {
+    const count = sets.filter(set => set.includes(day)).length;
+    if (count === sets.length) rest.push(day); else if (count > 0) mixed.push(day);
+  }
+  return { rest, mixed };
+}
 export function nextDate(date: string) { return new Date(Date.parse(`${date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10); }
 export function monthRange(month: string) {
   const [year, number] = month.split("-").map(Number);

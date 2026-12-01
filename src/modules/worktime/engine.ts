@@ -10,7 +10,7 @@ export type Segment = {
 };
 export type DayContext = {
   date: string; policyId: string | null; policyVersion: number | null;
-  requiredMinutes: number | null; requiredBreakMinutes?: number | null; overtimeThresholdMinutes?: number | null; holiday: boolean | null; halfDay: boolean; leaveKind?: "HALF_DAY" | "QUARTER_DAY"; halfDayPolicyEligible?: boolean; settings?: PolicySettings;
+  requiredMinutes: number | null; requiredBreakMinutes?: number | null; overtimeThresholdMinutes?: number | null; holiday: boolean | null; halfDay: boolean; leaveKind?: "HALF_DAY" | "QUARTER_DAY" | "HOURLY"; halfDayPolicyEligible?: boolean; settings?: PolicySettings;
 };
 export type CalculationInput = {
   events: (Event & { verificationStatus?: string })[]; asOf: Date;
@@ -65,8 +65,10 @@ export function calculate(input: CalculationInput) {
       const issues: string[] = [];
       const samePolicy = origin?.policyId != null && context?.policyId === origin.policyId && context.policyVersion === origin.policyVersion;
       const halfDay = Boolean(origin?.halfDay || context?.halfDay);
-      const leavePrefix = (origin?.leaveKind ?? context?.leaveKind) === "QUARTER_DAY" ? "QUARTER_DAY" : "HALF_DAY";
-      const overtimeSetting = leavePrefix === "QUARTER_DAY" ? origin?.settings?.quarterDayOvertime : origin?.settings?.halfDayOvertime;
+      const leaveKind = origin?.leaveKind ?? context?.leaveKind;
+      const leavePrefix = leaveKind === "QUARTER_DAY" ? "QUARTER_DAY" : leaveKind === "HOURLY" ? "HOURLY" : "HALF_DAY";
+      // 반차·반반차와 분량이 다른 시간 휴가(예: 6시간)는 연장 인정이 미정이다.
+      const overtimeSetting = leavePrefix === "HOURLY" ? "UNDECIDED" : leavePrefix === "QUARTER_DAY" ? origin?.settings?.quarterDayOvertime : origin?.settings?.halfDayOvertime;
       const halfDayResolved = origin?.halfDayPolicyEligible !== false && context?.halfDayPolicyEligible !== false && origin?.settings !== undefined && overtimeSetting !== "UNDECIDED";
       const threshold = origin?.overtimeThresholdMinutes === undefined ? origin?.requiredMinutes : origin.overtimeThresholdMinutes;
       let overtime: boolean | null = null;

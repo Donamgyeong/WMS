@@ -47,6 +47,27 @@ describe("휴가 수동 등록 (API 연동 전 임시)", () => {
     await createLeave(admin, input({ leaveType: "HALF_DAY", leavePart: "PM", from: "2026-11-17", to: "2026-11-17" }), await revision());
     const third = (await rows())[2]; expect([kst(third.start_at), kst(third.end_at)]).toEqual(["2026-11-17T14:00:00", "2026-11-17T18:00:00"]);
   });
+  it("시간 휴가는 하루 1건, 2·4·6시간을 오전·오후에 붙여서 저장하고 분할 사용을 거절한다", async () => {
+    const hourly = (extra: Record<string, unknown>) => input({ leaveType: "HOURLY", leavePart: "AM", hours: 2, from: "2026-11-12", to: "2026-11-12", ...extra });
+    const preview = await previewLeave(admin, hourly({ hours: 6 }));
+    expect(preview.records).toHaveLength(1);
+    await createLeave(admin, hourly({ hours: 2 }), await revision());
+    await createLeave(admin, hourly({ hours: 6, leavePart: "PM", from: "2026-11-13", to: "2026-11-13" }), await revision());
+    const [first, second] = await rows();
+    expect([first.leave_type, first.leave_part, kst(first.start_at), kst(first.end_at)]).toEqual(["HOURLY", "AM", "2026-11-12T08:00:00", "2026-11-12T10:00:00"]);
+    expect([kst(second.start_at), kst(second.end_at)]).toEqual(["2026-11-13T11:00:00", "2026-11-13T17:00:00"]);
+    // 같은 날 두 번째 시간 휴가·반차는 분할 사용이므로 거절한다.
+    await expect(createLeave(admin, hourly({ hours: 2, leavePart: "PM" }), await revision())).rejects.toMatchObject({ status: 409 });
+    await expect(createLeave(admin, hourly({ leaveType: "HALF_DAY", leavePart: "PM", hours: undefined }), await revision())).rejects.toMatchObject({ status: 409 });
+    // 허용 시간 밖·휴일·주말·기간 입력은 거절한다.
+    for (const bad of [{ hours: 3 }, { hours: 8 }, { from: "2026-11-16", to: "2026-11-16" }, { from: "2026-11-14", to: "2026-11-14" }, { from: "2026-11-17", to: "2026-11-18" }]) await expect(createLeave(admin, hourly(bad), await revision())).rejects.toMatchObject({ status: expect.any(Number) });
+    const view = await getLeaves(admin, "employee");
+    expect(view.registrations.map(r => [r.leaveType, r.hours])).toEqual(expect.arrayContaining([["HOURLY", 2], ["HOURLY", 6]]));
+    // 수정은 기존 등록을 취소하고 새 시간으로 교체한다.
+    const key = view.registrations.find(r => r.hours === 2)!.key;
+    await updateLeave(admin, key, hourly({ hours: 4 }), await revision());
+    expect((await getLeaves(admin, "employee")).registrations.filter(r => r.status === "APPROVED").map(r => r.hours).sort()).toEqual([4, 6]);
+  });
   it("휴일·휴무일 반차, 근무일 없는 기간, 같은 날 중복 등록을 거절한다", async () => {
     await expect(createLeave(admin, input({ leaveType: "HALF_DAY", leavePart: "AM", from: "2026-11-14", to: "2026-11-14" }), await revision())).rejects.toMatchObject({ status: 400 });
     await expect(createLeave(admin, input({ from: "2026-11-14", to: "2026-11-16" }), await revision())).rejects.toMatchObject({ status: 400 });

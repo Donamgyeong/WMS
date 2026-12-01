@@ -43,6 +43,12 @@ describe("근로시간 계산 엔진", () => {
     const decided = run(normal, [day(undefined, quarter("AFTER_SIX_HOURS"))]); expect(decided.unresolvedReasons).not.toContain("QUARTER_DAY_OVERTIME"); expect(decided.segments.some(s => s.isOvertime === true)).toBe(true);
     expect(run(normal, [day(undefined, { ...quarter("AFTER_SIX_HOURS"), requiredBreakMinutes: null })]).unresolvedReasons).toContain("QUARTER_DAY_BREAK");
   });
+  it("반차·반반차와 분량이 다른 시간 휴가(6시간)는 연장·휴게 사유 HOURLY를 남기고 확정하지 않는다", () => {
+    const hourly = { halfDay: true, leaveKind: "HOURLY" as const, requiredMinutes: 120, requiredBreakMinutes: null, overtimeThresholdMinutes: 480, settings: { halfDayOvertime: "AFTER_FOUR_HOURS", quarterDayOvertime: "AFTER_SIX_HOURS" } as never };
+    const r = run(normal, [day(undefined, hourly)]);
+    expect(r.unresolvedReasons).toEqual(expect.arrayContaining(["HOURLY_OVERTIME", "HOURLY_BREAK"]));
+    expect(r.segments.every(s => s.isOvertime === null)).toBe(true);
+  });
   it("거부 이벤트를 제외하고 밀리초를 보존한다", () => {
     const r = run([...events(["CLOCK_IN", "2026-11-13T09:00:00.000"]), { ...normal[1], verificationStatus:"REJECTED" }, { ...events(["CLOCK_OUT", "2026-11-13T09:00:00.001"])[0], id:"end" }]);
     expect(r.actualWorkMinutes).toBe(1/60000);

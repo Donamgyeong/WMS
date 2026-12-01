@@ -29,7 +29,7 @@ const reasons: Record<string, string> = {
   OPEN_BREAK: "휴게 종료 기록을 확인하세요.", MISSING_CLOCK_IN: "출근 기록을 확인하세요.",
   BREAK_REQUIREMENT_UNMET: "기록된 휴게가 의무 휴게보다 짧습니다. 실제 휴게 기록을 확인하세요.",
   POLICY_BOUNDARY_OR_MISSING: "적용 근무 정책을 관리자에게 확인해 주세요.",
-  HALF_DAY_OVERTIME: "반차일의 연장 기준을 관리자에게 확인해 주세요.", HALF_DAY_BREAK: "반차일의 휴게 기준을 관리자에게 확인해 주세요.",
+  HOURLY_OVERTIME: "시간 휴가일의 연장 기준을 관리자에게 확인해 주세요.", HOURLY_BREAK: "시간 휴가일의 휴게 기준을 관리자에게 확인해 주세요.", HALF_DAY_OVERTIME: "반차일의 연장 기준을 관리자에게 확인해 주세요.", HALF_DAY_BREAK: "반차일의 휴게 기준을 관리자에게 확인해 주세요.",
   HOLIDAY_CLASSIFICATION: "근무일·휴일 일정 등록 여부를 관리자에게 확인해 주세요.",
   NIGHT_END_UNDECIDED: "야간근로 계산 기준을 관리자에게 확인해 주세요.",
   OVERTIME_APPROVAL_PENDING: "연장근무 승인 확인이 필요합니다.", OVERTIME_APPROVAL_UNDECIDED: "연장근무 승인 기준을 관리자에게 확인해 주세요.",

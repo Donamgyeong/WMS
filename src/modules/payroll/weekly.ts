@@ -64,7 +64,8 @@ export function computeWeeklyShortfall(i: WeeklyInput): WeeklyResult {
       const unpaid = dayLeaves.some(l => l.leaveType === UNPAID_LEAVE_TYPE);
       const removed = !covered || unpaid || (holiday && slotDays.has(day));
       if (removed) { if (slotDays.has(day)) required -= i.dailyMinutes; continue; }
-      const leave = dayLeaves.reduce((sum, l) => sum + (i.leaveCredit[l.leaveType as keyof WeeklyInput["leaveCredit"]] ?? 0), 0);
+      // 시간 휴가는 저장된 휴가 구간 길이만큼 근로로 인정한다.
+      const leave = dayLeaves.reduce((sum, l) => sum + (l.leaveType === "HOURLY" ? Math.round((l.endAt.getTime() - l.startAt.getTime()) / 60_000) : (i.leaveCredit[l.leaveType as keyof WeeklyInput["leaveCredit"]] ?? 0)), 0);
       credited += Math.min(i.dailyMinutes, (i.workedMinutes.get(day) ?? 0) + leave);
     }
     required = Math.max(0, required);

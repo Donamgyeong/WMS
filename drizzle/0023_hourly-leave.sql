@@ -1,0 +1,4 @@
+ALTER TABLE "leave_records" DROP CONSTRAINT "leave_manual_type";--> statement-breakpoint
+ALTER TABLE "leave_records" DROP CONSTRAINT "leave_manual_part";--> statement-breakpoint
+ALTER TABLE "leave_records" ADD CONSTRAINT "leave_manual_type" CHECK ("leave_records"."source"<>'MANUAL' OR "leave_records"."leave_type" IN ('ANNUAL','HALF_DAY','QUARTER_DAY','HOURLY','UNPAID_LEAVE'));--> statement-breakpoint
+ALTER TABLE "leave_records" ADD CONSTRAINT "leave_manual_part" CHECK ("leave_records"."source"<>'MANUAL' OR "leave_records"."leave_type" NOT IN ('HALF_DAY','QUARTER_DAY','HOURLY') OR "leave_records"."leave_part" IS NOT NULL);

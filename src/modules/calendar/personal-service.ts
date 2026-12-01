@@ -8,7 +8,7 @@ import { workDate } from "@/modules/attendance/domain";
 import { getWorktime } from "@/modules/worktime/service";
 import { loadInput } from "@/modules/worktime/repository";
 import { parseSettings } from "@/modules/policy/settings";
-import { partialLeaveKind, partialLeaveRules } from "@/modules/policy/leave";
+import { leaveMinutesOf, partialLeaveKind, partialLeaveRules } from "@/modules/policy/leave";
 import { active, dayAfter, estimate } from "./domain";
 import { getPersonalCalendar } from "./service";
 export async function getPersonalAttendance(p: Principal, range: { from: string; to: string }) {
@@ -38,7 +38,7 @@ export async function getPersonalEstimate(p: Principal) {
   const schedule = calendar.schedules[0];
   const leaves = calendar.leaves.filter(l => l.approvedStatus === "APPROVED");
   const kind = partialLeaveKind(leaves);
-  const rules = policy && kind ? partialLeaveRules(kind, policy, parseSettings(policy.settings)) : null;
+  const rules = policy && kind ? partialLeaveRules(kind, policy, parseSettings(policy.settings), leaveMinutesOf(leaves[0])) : null;
   const target = !policy || !schedule ? null : leaves.length ? rules ? rules.requiredMinutes : null : schedule.requiredWorkMinutes ?? (schedule.isWorkScheduled ? policy.dailyWorkMinutes : 0);
   const requiredRest = !policy ? null : leaves.length ? rules ? rules.requiredBreakMinutes : null : policy.breakMinutes;
   const result = estimate({ now, state: attendance.state, work: attendance.actualWorkMinutes, rest: attendance.breakMinutes, target, requiredRest });

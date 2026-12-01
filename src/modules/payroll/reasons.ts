@@ -25,6 +25,8 @@ const labels: Record<string, string> = {
   HALF_DAY_OVERTIME: "반차일 연장 기준 또는 휴가 유형을 확인하세요.",
   HALF_DAY_BREAK: "반차 휴게 정책 또는 휴가 유형을 확인하세요.",
   QUARTER_DAY_OVERTIME: "반반차일 연장 기준 또는 휴가 유형을 확인하세요.",
+  HOURLY_OVERTIME: "시간 휴가(반차·반반차 외 분량)의 연장 기준이 정해지지 않았습니다.",
+  HOURLY_BREAK: "시간 휴가(반차·반반차 외 분량)의 휴게 기준이 정해지지 않았습니다.",
   QUARTER_DAY_BREAK: "반반차 휴게 정책 또는 휴가 유형을 확인하세요.",
   BREAK_REQUIREMENT_UNMET: "기록된 휴게시간이 의무 휴게시간보다 짧습니다.",
   WORK_REQUIREMENT_UNMET: "기록된 실근로시간이 의무 실근로시간보다 짧습니다.",

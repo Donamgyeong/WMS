@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import * as s from "@/db/schema";
 import { authorize, type Principal } from "@/modules/identity/domain";
+import { leaveMinutesOf } from "@/modules/policy/leave";
 import { parseSettings } from "@/modules/policy/settings";
 import { COMMON_CALENDAR_ID } from "@/modules/calendar/common";
 import { midnight } from "@/modules/worktime/engine";
@@ -25,12 +26,12 @@ async function plan(tx: Tx, input: LeaveInput, ignoreGroup?: string) {
   const policiesOn = (d: string) => assignments.filter(a => active(a.assignment, d) && active(a.policy, d));
   const { workdays, skipped } = leaveWorkdays(input.from, input.to, holidays, d => { const p = policiesOn(d); return p.length === 1 ? parseSettings(p[0].policy.settings).restWeekdays : undefined; });
   if (!workdays.length) throw new LeaveError(400, "선택한 기간에 근무일이 없습니다. 휴일·휴무일에는 휴가를 등록하지 않습니다.");
-  if (isPartialType(input.leaveType) && skipped.length) throw new LeaveError(400, "휴일·휴무일에는 반차·반반차를 등록할 수 없습니다.");
+  if (isPartialType(input.leaveType) && skipped.length) throw new LeaveError(400, "휴일·휴무일에는 반차·반반차·시간 휴가를 등록할 수 없습니다.");
   const records: PlannedRecord[] = workdays.map(day => {
     if (!isPartialType(input.leaveType)) return { day, ...iso(fullDayWindow(day)) };
     const p = policiesOn(day);
-    if (p.length !== 1) throw new LeaveError(409, `${day}에 적용되는 근무정책이 없거나 둘 이상이어서 반차 시각을 계산할 수 없습니다.`);
-    return { day, ...iso(partialLeaveWindow(input.leaveType as "HALF_DAY" | "QUARTER_DAY", input.leavePart!, day, p[0].policy)) };
+    if (p.length !== 1) throw new LeaveError(409, `${day}에 적용되는 근무정책이 없거나 둘 이상이어서 휴가 시각을 계산할 수 없습니다.`);
+    return { day, ...iso(partialLeaveWindow(input.leaveType as "HALF_DAY" | "QUARTER_DAY" | "HOURLY", input.leavePart!, day, p[0].policy, input.hours)) };
   });
   // 하루에 휴가는 1건만 허용한다. 반차+반차처럼 합쳐서 하루가 되는 조합도 계산 기준이 없어 막는다.
   const existing = await tx.select().from(s.leaveRecords).where(and(eq(s.leaveRecords.employeeId, input.employeeId), inArray(s.leaveRecords.approvedStatus, ["PENDING", "APPROVED"]), sql`${s.leaveRecords.startAt} < ${midnight(dayAfter(input.to))} and ${s.leaveRecords.endAt} > ${midnight(input.from)}`));
@@ -58,7 +59,7 @@ export async function getLeaves(p: Principal, employeeId: string) {
   for (const r of rows) groups.set(groupKey(r), [...(groups.get(groupKey(r)) ?? []), r]);
   const registrations = [...groups.entries()].map(([key, list]) => {
     const first = list[0], last = list[list.length - 1];
-    return { key, leaveType: first.leaveType, leavePart: first.leavePart, from: workDate(first.startAt), to: workDate(new Date(last.endAt.getTime() - 1)), days: list.length, status: first.approvedStatus, source: first.source, editable: first.source === "MANUAL" && list.every(r => r.approvedStatus === "APPROVED") && list.length > 0, note: first.note, startAt: first.startAt.toISOString(), endAt: first.endAt.toISOString() };
+    return { key, leaveType: first.leaveType, leavePart: first.leavePart, from: workDate(first.startAt), to: workDate(new Date(last.endAt.getTime() - 1)), days: list.length, status: first.approvedStatus, source: first.source, editable: first.source === "MANUAL" && list.every(r => r.approvedStatus === "APPROVED") && list.length > 0, hours: first.leaveType === "HOURLY" ? leaveMinutesOf(first) / 60 : null, note: first.note, startAt: first.startAt.toISOString(), endAt: first.endAt.toISOString() };
   }).sort((a, b) => b.from.localeCompare(a.from));
   return { employeeId, registrations, revision: revisionOf(rows) };
 }

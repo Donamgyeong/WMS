@@ -21,6 +21,26 @@ describe("휴가 입력 검사", () => {
     expect(() => parseLeaveInput(null)).toThrow(LeaveError);
   });
 });
+describe("시간 휴가(2시간 단위, 붙여쓰기)", () => {
+  const hourly = { ...base, leaveType: "HOURLY", leavePart: "PM", hours: 4, to: "2026-11-09" };
+  it("2·4·6시간만 허용하고 하루·오전/오후가 필수이다", () => {
+    for (const h of [2, 4, 6, "6"]) expect(parseLeaveInput({ ...hourly, hours: h })).toMatchObject({ leaveType: "HOURLY", hours: Number(h), leavePart: "PM" });
+    for (const h of [0, 1, 3, 8, 10, undefined, "", "abc"]) expect(() => parseLeaveInput({ ...hourly, hours: h })).toThrow(/2·4·6시간/);
+    expect(() => parseLeaveInput({ ...hourly, leavePart: undefined })).toThrow(/오전 또는 오후/);
+    expect(() => parseLeaveInput({ ...hourly, to: "2026-11-10" })).toThrow(/하루만/);
+    expect(() => parseLeaveInput({ ...base, hours: 2 })).toThrow(/시간 휴가에만/);
+  });
+  it("오전은 출근 시작부터, 오후는 표준 퇴근에서 거슬러 붙여서 계산한다", () => {
+    const am = partialLeaveWindow("HOURLY", "AM", "2026-11-13", policy, 6), pm = partialLeaveWindow("HOURLY", "PM", "2026-11-13", policy, 6);
+    expect([kst(am.startAt), kst(am.endAt)]).toEqual(["2026-11-13T08:00:00", "2026-11-13T14:00:00"]);
+    expect([kst(pm.startAt), kst(pm.endAt)]).toEqual(["2026-11-13T11:00:00", "2026-11-13T17:00:00"]);
+    const four = partialLeaveWindow("HOURLY", "PM", "2026-11-13", policy, 4), half = partialLeaveWindow("HALF_DAY", "PM", "2026-11-13", policy);
+    expect([four.startAt, four.endAt]).toEqual([half.startAt, half.endAt]);
+  });
+  it("일 기본 실근로 이상의 시간은 계산하지 않는다", () => {
+    expect(() => partialLeaveWindow("HOURLY", "AM", "2026-11-13", { ...policy, dailyWorkMinutes: 360 }, 6)).toThrow(LeaveError);
+  });
+});
 describe("근무일만 휴가로 취급", () => {
   it("주말과 공통 휴일은 기간에서 제외한다", () => {
     const r = leaveWorkdays("2026-11-12", "2026-11-17", [{ holidayDate: "2026-11-16" }], () => undefined);

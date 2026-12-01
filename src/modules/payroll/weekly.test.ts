@@ -43,6 +43,12 @@ describe("주 의무 근로시간 부족 판정", () => {
     expect(week(run([...monFri.slice(0, 4), day("2026-11-06", 4)], { leaves: [leave("HALF_DAY", "2026-11-06")] })).shortfallMinutes).toBe(0);
     expect(week(run([...monFri.slice(0, 4), day("2026-11-06", 2)], { leaves: [leave("QUARTER_DAY", "2026-11-06")] })).shortfallMinutes).toBe(240);
   });
+  it("시간 휴가는 저장된 휴가 구간(2·4·6시간)만큼 근로로 인정한다", () => {
+    const hourly = (hours: number) => ({ leaveType: "HOURLY", startAt: new Date("2026-11-06T08:00:00+09:00"), endAt: new Date(`2026-11-06T${String(8 + hours).padStart(2, "0")}:00:00+09:00`) });
+    expect(week(run([...monFri.slice(0, 4), day("2026-11-06", 6)], { leaves: [hourly(2)] })).shortfallMinutes).toBe(0);
+    expect(week(run([...monFri.slice(0, 4), day("2026-11-06", 2)], { leaves: [hourly(6)] })).shortfallMinutes).toBe(0);
+    expect(week(run([...monFri.slice(0, 4), day("2026-11-06", 2)], { leaves: [hourly(2)] })).shortfallMinutes).toBe(240);
+  });
   it("무급휴가는 의무시간에서 빼 이중 공제하지 않는다", () => {
     const leaves = [{ leaveType: "UNPAID_LEAVE", startAt: new Date("2026-11-06T00:00:00+09:00"), endAt: new Date("2026-11-07T00:00:00+09:00") }];
     expect(week(run(monFri.slice(0, 4), { leaves })).shortfallMinutes).toBe(0);

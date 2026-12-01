@@ -42,8 +42,27 @@ test("연차를 기간으로 등록하면 근무일만 미리보기·저장하�
   await expect(preview).toContainText("13:00~17:00 (정책 기준 자동 계산)");
   await preview.getByRole("button", { name: "등록 저장" }).click();
   await expect(dialog.getByRole("list", { name: "휴가 등록 내역" })).toContainText("반차(오후) · 2026-11-18 (1일 · 13:00~17:00)");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  expect(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+  // 시간 휴가: 2·4·6시간만 선택하고 하루에 붙여서 쓴다.
+  await dialog.getByLabel("휴가 유형").selectOption("HOURLY");
+  await expect(dialog.getByLabel("휴가 시간").locator("option")).toHaveText(["2시간", "4시간", "6시간"]);
+  await dialog.getByLabel("휴가 시간").selectOption("6"); await dialog.getByLabel("시간대").selectOption("AM");
+  await dialog.getByLabel("날짜", { exact: true }).fill("2026-11-19"); await dialog.getByLabel("사유").fill("외부 일정");
+  await dialog.getByRole("button", { name: "계산 미리보기" }).click();
+  await expect(preview).toContainText("시간 휴가 6시간(오전)"); await expect(preview).toContainText("08:00~14:00 (정책 기준 자동 계산)");
+  await preview.getByRole("button", { name: "등록 저장" }).click();
+  await expect(dialog.getByRole("list", { name: "휴가 등록 내역" })).toContainText("시간 휴가(오전) · 2026-11-19 (1일 · 6시간 · 08:00~14:00)");
+  // 같은 날 두 번째 휴가(분할 사용)는 거절하고 입력을 보존한다.
+  await dialog.getByLabel("휴가 유형").selectOption("HOURLY"); await dialog.getByLabel("휴가 시간").selectOption("2"); await dialog.getByLabel("시간대").selectOption("PM");
+  await dialog.getByLabel("날짜", { exact: true }).fill("2026-11-19"); await dialog.getByLabel("사유").fill("분할 시도");
+  await dialog.getByRole("button", { name: "계산 미리보기" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("이미 휴가가 등록된 날짜");
+  await expect(dialog.getByLabel("사유")).toHaveValue("분할 시도");
+  for (const width of [1440, 1024, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 900 });
   await page.screenshot({ path: "test-results/leave-mobile.png", fullPage: true });
 });
 test("수정·취소는 수동 등록 건만 가능하고 오류와 입력을 보존한다", async ({ page }) => {

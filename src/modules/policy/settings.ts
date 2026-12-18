@@ -39,6 +39,14 @@ export const weekdayLabels = ["일", "월", "화", "수", "목", "금", "토"] a
 /** 값이 생략된 숫자 설정의 기본값. 빈 문자열·null을 명시하면 미정이다. */
 const numberDefaults: Partial<Record<keyof typeof numberSettings, number>> = { quarterDayBreakMinutes: 30 };
 export const defaultSettings = { ...Object.fromEntries([...Object.keys(choices).map(k => [k, "UNDECIDED"]), ...Object.keys(numberSettings).map(k => [k, numberDefaults[k as keyof typeof numberSettings] ?? null]), ...Object.keys(decimalSettings).map(k => [k, decimalDefaults[k as keyof typeof decimalSettings] ?? null])]), restWeekdays: [...DEFAULT_REST_WEEKDAYS] } as PolicySettings;
+/**
+ * 근로 정책 문서(docs/work-policy.md)가 확정한 신규 정책 입력 기본값. 문서 §4.2·§4.4·§5.3·§7 기준.
+ * parseSettings의 생략 기본값(defaultSettings)과 분리한다: 이미 저장된 정책의 의미는 바꾸지 않고, 새 정책·새 버전 등록 화면의 초기값으로만 쓴다.
+ */
+export const workPolicyDefaults: Partial<{ [K in keyof PolicySettings]: PolicySettings[K] }> = {
+  nightEndHour: 6, nonOvertimeNight: "ADD_PREMIUM", nightPremium: "0.5", nightOvertimeAddition: "0.5", holidayPremium: "0.5",
+  allocation: "CHRONOLOGICAL", holidayInclusion: "EXCLUDE", overtimeApproval: "NOT_REQUIRED",
+};
 export class PolicySettingsError extends Error {}
 export function parseSettings(input: unknown): PolicySettings {
   if (input === undefined) return { ...defaultSettings };

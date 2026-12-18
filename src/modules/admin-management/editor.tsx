@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { basePolicyFields, choices, numberSettings, decimalSettings, defaultSettings, DEFAULT_REST_WEEKDAYS, weekdayLabels } from "@/modules/policy/settings";
+import { basePolicyFields, choices, numberSettings, decimalSettings, defaultSettings, workPolicyDefaults, DEFAULT_REST_WEEKDAYS, weekdayLabels } from "@/modules/policy/settings";
 import { policyFieldGroups } from "./policy-field-groups";
 import { LocationPicker } from "./location-picker";
 import { roleLabel } from "@/modules/identity/role-labels";
@@ -10,7 +10,8 @@ type Fields = Record<string, string>;
 /** 미정 선택지는 제공하지 않으므로 값이 없거나 미정인 기존 정책은 첫 구체 선택지로 표시한다. */
 export function policyChoice(key: keyof typeof choices, value?: string) {
   const options = Object.keys(choices[key].options).filter(v => v !== "UNDECIDED");
-  return value && options.includes(value) ? value : options[0];
+  const documented = workPolicyDefaults[key];
+  return value && options.includes(value) ? value : typeof documented === "string" && options.includes(documented) ? documented : options[0];
 }
 /** 필드 문자열("0,6")을 휴무 요일 배열로 바꾼다. 값이 없으면 종전 규칙(토·일)이다. */
 export function restWeekdayValues(value?: string) {
@@ -180,5 +181,5 @@ function targetFields(data: Configuration, action: Action, id: string): Fields {
 }
 
 function policyFields(policy?: Configuration["policies"][number]): Fields {
-  return { ...Object.fromEntries(Object.entries(basePolicyFields).map(([key, definition]) => [key, String(policy?.[key as keyof typeof basePolicyFields] ?? definition.default)])), ...Object.fromEntries(Object.entries({ ...defaultSettings, halfDayBreakMinutes: policy?.halfDayBreakMinutes ?? null, holidayMultiplier: policy?.holidayMultiplier ?? null, ...policy?.settings }).map(([key, value]) => [`policy.${key}`, value === null ? "" : String(value)])) };
+  return { ...Object.fromEntries(Object.entries(basePolicyFields).map(([key, definition]) => [key, String(policy?.[key as keyof typeof basePolicyFields] ?? definition.default)])), ...Object.fromEntries(Object.entries({ ...defaultSettings, ...(policy ? {} : workPolicyDefaults), halfDayBreakMinutes: policy?.halfDayBreakMinutes ?? null, holidayMultiplier: policy?.holidayMultiplier ?? null, ...policy?.settings }).map(([key, value]) => [`policy.${key}`, value === null ? "" : String(value)])) };
 }

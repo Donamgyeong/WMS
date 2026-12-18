@@ -39,7 +39,7 @@ for (const width of [1440, 1024, 390, 320]) {
     expect(workbook.worksheets[0].getCell("A3").value).toContain("검색: employee");
     expect(workbook.worksheets[0].getCell("C7").value).toBe("계산 완료");
     await expect(detail).toBeVisible();
-    await detail.getByRole("button", { name: "상세 닫기 · 목록으로", exact: true }).click();
+    await detail.getByRole("button", { name: "닫기", exact: true }).click();
     await expect(list.getByText("100000원", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await filters.getByRole("button", { name: "월 조회", exact: true }).click();

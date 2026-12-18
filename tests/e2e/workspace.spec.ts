@@ -22,7 +22,7 @@ for (const width of [1440, 1024, 390, 320]) {
         await page.goto(route.path);
         await expect(page.getByRole("heading", { level: 1 })).toHaveText(route.title);
         if (route.key === "admin-corrections") await expect(page.getByRole("region", { name: "정정 요청 목록", exact: true })).toBeVisible();
-        else await expect(page.getByText(/실제 DB 조회/)).toBeVisible();
+        else await expect(page.getByText(/마지막 갱신/)).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         if (route.key !== area && route.key !== "admin-corrections") await expect(page.getByLabel("미구현 기능", { exact: true })).toBeVisible();
         await expect(page.getByText(/기획 시안|김직원|12,000원/)).toHaveCount(0);
@@ -30,7 +30,7 @@ for (const width of [1440, 1024, 390, 320]) {
       }
       await page.getByRole("navigation", { name: area === "admin" ? "관리자 메뉴" : "부서장 메뉴" }).getByRole("link").first().click();
       await expect(page).toHaveURL(new RegExp(`/${area}$`));
-      await expect(page.getByText(/실제 DB 조회/)).toBeVisible();
+      await expect(page.getByText(/마지막 갱신/)).toBeVisible();
     });
   }
 }
@@ -38,7 +38,7 @@ test("부서원 실제 기록 검색·선택·원본 및 상세 페이지", asyn
   await pool.query("insert into work_sessions(id,employee_id,work_date,clock_in_at,clock_out_at,calculation_version,work_policy_id,input_snapshot,status) values('s','employee','2026-11-12','2026-11-12T09:00:00+09','2026-11-12T18:00:00+09',1,'standard','{}','UNRESOLVED')");
   for (const [id, type, time] of [["in", "CLOCK_IN", "09:00"], ["bs", "BREAK_START", "12:00"], ["be", "BREAK_END", "13:00"], ["out", "CLOCK_OUT", "18:00"]]) await pool.query("insert into attendance_events(id,employee_id,work_session_id,event_type,occurred_at,source,verification_status,verification_evidence,request_id) values($1,'employee','s',$2,$3,'PC','ACCEPTED','{}',$1)", [id, type, `2026-11-12T${time}:00+09`]);
   await login(page, "manager"); await page.goto("/team/attendance");
-  await expect(page.getByText(/실제 DB 조회/)).toBeVisible();
+  await expect(page.getByText(/마지막 갱신/)).toBeVisible();
   await page.getByLabel("시작일", { exact: true }).fill("2026-11-01");
   await page.getByLabel("종료일", { exact: true }).fill("2026-12-01");
   await page.getByRole("button", { name: "기간 조회" }).click();
@@ -110,7 +110,7 @@ test("관리자 종료 근무일 재계산을 실제 API에 연결한다", async
   await pool.query("insert into work_sessions(id,employee_id,work_date,clock_in_at,clock_out_at,calculation_version,work_policy_id,input_snapshot,status) values('s','employee','2026-11-12','2026-11-12T09:00:00+09','2026-11-12T10:00:00+09',1,'standard','{}','UNRESOLVED')");
   for (const [id,type,time] of [["in","CLOCK_IN","09:00"],["out","CLOCK_OUT","10:00"]]) await pool.query("insert into attendance_events(id,employee_id,work_session_id,event_type,occurred_at,source,verification_status,verification_evidence,request_id) values($1,'employee','s',$2,$3,'PC','ACCEPTED','{}',$1)",[id,type,`2026-11-12T${time}:00+09`]);
   await login(page, "admin"); await page.goto('/admin/attendance?employeeId=employee&workDate=2026-11-12');
-  await expect(page.getByText(/실제 DB 조회/)).toBeVisible();
+  await expect(page.getByText(/마지막 갱신/)).toBeVisible();
   await page.getByRole('button', { name: '선택 근무일 재계산' }).click();
   await expect(page.getByRole('status').filter({ hasText: '재계산을 완료했습니다.' })).toBeVisible();
   await expect(page.getByRole('region', { name: '계산 버전 이력', exact: true }).getByRole('row')).toHaveCount(3);
@@ -134,7 +134,7 @@ for (const area of ["team", "admin"] as const) {
   test(`${area} 일별 집계는 직원 선택 시에만 막대그래프로 표시한다`, async ({ page }) => {
     await login(page, area === "admin" ? "admin" : "manager");
     await page.goto(`/${area}/attendance`);
-    await expect(page.getByText(/실제 DB 조회/)).toBeVisible();
+    await expect(page.getByText(/마지막 갱신/)).toBeVisible();
     const total = page.getByRole("heading", { name: "날짜별 전체 실근로", exact: true });
     if (area === "admin") await expect(total).toHaveCount(0);
     else await expect(total).toBeVisible();
@@ -152,7 +152,7 @@ for (const area of ["team", "admin"] as const) {
     await expect(page.getByRole("region", { name: "원본 이벤트", exact: true })).toBeVisible();
     await page.getByLabel("직원", { exact: true }).selectOption("");
     await page.getByRole("button", { name: "기간 조회" }).click();
-    await expect(page.getByText(/실제 DB 조회/)).toBeVisible();
+    await expect(page.getByText(/마지막 갱신/)).toBeVisible();
     await expect(chart).toHaveCount(0);
   });
 }
@@ -195,5 +195,5 @@ test("이름 검색은 직원 목록에만 적용되고 주간 막대는 같은 
   await link.click();
   await expect(page.getByLabel("직원", { exact: true })).toHaveValue(href.searchParams.get("employeeId")!);
   await expect(page.getByLabel("시작일", { exact: true })).toHaveValue(href.searchParams.get("from")!);
-  await expect(page.getByLabel("종료일", { exact: true })).toHaveValue(href.searchParams.get("to")!);
+  await expect(page.getByLabel("종료일", { exact: true })).toHaveValue(new Date(Date.parse(href.searchParams.get("to")!) - 86400000).toISOString().slice(0, 10)); // 화면 종료일은 포함, URL은 종료일 제외
 });

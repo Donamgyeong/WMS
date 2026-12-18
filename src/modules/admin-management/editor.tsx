@@ -9,7 +9,7 @@ import { roleLabel } from "@/modules/identity/role-labels";
 import type { Configuration } from "./service";
 import { FieldRows, StatusMessage, errorText } from "@/modules/workspace/feedback";
 type Fields = Record<string, string>;
-/** 미정 선택지는 제공하지 않으므로 값이 없거나 미정인 기존 정책은 첫 구체 선택지로 표시한다. */
+/** 미정 정책은 임의로 확정하지 않는다. 값이 없거나 알 수 없으면 미정으로 두고, 저장된 값은 그대로 보존한다. */
 export function policyChoice(key: keyof typeof choices, value?: string) {
   const options = Object.keys(choices[key].options).filter(v => v !== "UNDECIDED");
   const documented = workPolicyDefaults[key];
@@ -46,6 +46,7 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [error, setError] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [search, setSearch] = useState("");
+  const [copiedFrom, setCopiedFrom] = useState("");
   const assigning = action === "policy.assign" || action === "department.assign";
   const [review, setReview] = useState<{key:string;revision:string;summary:string[];settlementMonths:{month:string;finalized:boolean}[]}>();
   const updatingPolicy = action === "policy.update";
@@ -67,7 +68,7 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
     const initial = request.employeeId ?? (request.action === "policy.assign" ? result.assignments.find(a => a.id === request.id)?.employeeId : undefined);
     setSelected(initial && result.people.some(p => p.active && p.id === initial && (request.action !== "department.assign" || p.departmentId !== request.departmentId)) ? [initial] : []);
     setSearch("");
-    setFields({ ...targetFields(result, request.action, request.id ?? ""), ...(request.employeeId ? { employeeId: request.employeeId } : {}), ...(request.workPolicyId ? { workPolicyId: request.workPolicyId } : {}) });
+    setFields({ ...targetFields(result, request.action, request.id ?? ""), ...(request.employeeId ? { employeeId: request.employeeId } : {}), ...(request.action === "employee.create" && request.departmentId ? { departmentId: request.departmentId } : {}), ...(request.workPolicyId ? { workPolicyId: request.workPolicyId } : {}) });
   }, [request]);
   useEffect(() => { void load().catch(e => setError(e.message)); }, [load]);
   const set = (key: string, value: string) => setFields(f => ({ ...f, [key]: value }));
@@ -133,7 +134,7 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
       {action === "employee.status" && <label>변경할 계정 상태<select aria-label="변경할 계정 상태" required value={fields.active ?? ""} onChange={e => set("active", e.target.value)}><option value="">선택하세요</option><option value="true">활성</option><option value="false">비활성</option></select></label>}
       {action === "password.reset" && <>{input("password", "임시 비밀번호", "password", true)}<p>12~128자. 기존 세션을 종료하고 다음 로그인에서 비밀번호 변경을 요구합니다.</p></>}
       {action === "workplace.save" && <>{input("name", "근무지명", "text", true)}<LocationPicker key={fields.id ?? "new"} latitude={fields.latitude ?? ""} longitude={fields.longitude ?? ""} disabled={busy} onChange={(latitude, longitude) => setFields(f => ({ ...f, latitude, longitude }))} /><label>허용 CIDR (한 줄에 하나)<textarea value={fields.networks ?? ""} onChange={e => set("networks", e.target.value)} /></label><p>GPS 반경 100m 고정. 저장 이후 요청에 적용하며 과거 검증 증거는 보존합니다. CIDR을 비우면 PC 출퇴근이 허용되지 않습니다.</p></>}
-      {(action === "policy.create" || updatingPolicy) && <>{updatingPolicy ? <p>{fields.name} v{fields.version} · 적용 시작일 {fields.effectiveFrom}</p> : <>{input("name", "정책명", "text", true)}<label>기존 정책에서 새 버전 생성<select value="" onChange={e => { const policy = policies.filter(p => p.name === e.target.value).sort((a, b) => b.version - a.version)[0]; setFields(f => ({ ...f, name: e.target.value, ...policyFields(policy) })); }}><option value="">기존 정책 선택</option>{[...new Set(policies.map(p => p.name))].map(name => <option key={name}>{name}</option>)}</select></label><p>등록한 설정을 적용 시작일부터 사용합니다. 기본값은 실근로 480분 · 휴게 60분 · 반차 240분 · 배율 1.0/1.5/2.0입니다. </p></>}
+      {(action === "policy.create" || updatingPolicy) && <>{updatingPolicy ? <p>{fields.name} v{fields.version} · 적용 시작일 {fields.effectiveFrom}</p> : <>{input("name", "정책명", "text", true)}<label>기존 정책에서 새 버전 생성<select value="" onChange={e => { const policy = policies.filter(p => p.name === e.target.value).sort((a, b) => b.version - a.version)[0]; setFields(f => ({ ...f, name: e.target.value, ...policyFields(policy) })); setCopiedFrom(policy ? `${policy.name} v${policy.version}` : ""); }}><option value="">기존 정책 선택</option>{[...new Set(policies.map(p => p.name))].map(name => <option key={name}>{name}</option>)}</select></label>{copiedFrom ? <p>{copiedFrom}의 설정을 가져왔습니다. 미정 항목은 미정으로 유지되며 선택 항목은 이전 버전의 값입니다.</p> : <p>새 정책의 정책 선택 항목은 모두 미정으로 시작합니다.</p>}<p>등록한 설정을 적용 시작일부터 사용합니다. 기본값은 실근로 480분 · 휴게 60분 · 반차 240분 · 배율 1.0/1.5/2.0입니다. </p></>}
       {policyFieldGroups.map(group => <fieldset key={group.title} className="ws-policy-group"><legend>{group.title}</legend><div className="ws-config-fields">
       {group.base.map(key => { const definition = basePolicyFields[key]; if (isHourUnit(key)) return <label key={key}>{hourUnitLabels[key]}<HourInput name={key} minutes={fields[key] ?? definition.default} max={24} required onChange={v => set(key, v)} /></label>; return <label key={key}>{definition.label}<input name={key} type={definition.type} required min={definition.type === "number" ? 0 : undefined} max={definition.type === "number" ? 1440 : undefined} value={fields[key] ?? definition.default} onChange={e => set(key, e.target.value)} /></label>; })}
       {group.choices.map(key => { const definition = choices[key]; return <label key={key}>{definition.label}<select aria-label={definition.label} name={`policy.${key}`} value={policyChoice(key, fields[`policy.${key}`])} onChange={e => set(`policy.${key}`, e.target.value)}>{Object.entries(definition.options).filter(([value]) => value !== "UNDECIDED").map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>; })}

@@ -5,6 +5,7 @@ import { duration, dateTime } from "@/modules/dashboard/domain";
 import type { Overview } from "./dashboard-types";
 import { TimeBars } from "./time-bars";
 import { nextDate } from "./management-ui";
+import { unresolvedHref } from "./dashboard-links";
 import { StatusMessage } from "./feedback";
 const states: Record<string, string> = { NOT_STARTED: "출근 기록 없음", WORKING: "근무 중", ON_BREAK: "휴게 중", FINISHED: "퇴근 완료" };
 export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
@@ -39,7 +40,6 @@ export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
   const visible = rows.filter(e => e.name.toLowerCase().includes(search.trim().toLowerCase()) && (!currentWeek || !stateFilter || e.state === stateFilter));
   const missing = rows.flatMap(e => e.missingDates.map(date => ({ id: `${e.id}-${date}`, name: e.name, employeeId: e.id, date })));
   return <div className="ws-live">
-    <p className="ws-live-eyebrow">{area === "admin" ? "ADMIN" : "TEAM"} WORKSPACE</p>
     <h1>{area === "admin" ? "전체 운영 현황" : "우리 부서의 오늘"}</h1>
     <p>{data ? `${data.today} · 서울 시간` : error ? "현황을 조회하지 못했습니다." : "현황을 불러오는 중입니다."}</p>
     <div className="ws-live-filters">
@@ -51,7 +51,7 @@ export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
     {data && <>
       <p>근태 현황 범위 · {data.departments.find(d => d.id === department)?.name ?? (department ? "부서 미배정" : area === "admin" ? "전체 조직" : "담당 부서 전체")}</p>
       <div className="ws-live-metrics">
-        {[["재직 직원", rows.length], ["근무 중", rows.filter(e => e.state === "WORKING").length], ["휴게 중", rows.filter(e => e.state === "ON_BREAK").length], ["승인 휴가·반차", rows.filter(e => e.onLeave).length], ["미종료 기록", missing.length]].map(([label, count]) => <section key={label} className="ws-live-card"><h2>{label}</h2><strong>{count}{label === "미종료 기록" ? "건" : "명"}</strong></section>)}
+        {[["미종료 기록", missing.length], ["계산 미확정", rows.filter(e => e.unresolvedDates.length).length], ...(currentWeek ? [["출근 기록 없음", rows.filter(e => e.state === "NOT_STARTED" && !e.onLeave).length]] : []), ["재직 직원", rows.length], ["근무 중", rows.filter(e => e.state === "WORKING").length], ["휴게 중", rows.filter(e => e.state === "ON_BREAK").length], ["승인 휴가·반차", rows.filter(e => e.onLeave).length]].map(([label, count]) => <section key={label} className="ws-live-card" data-zero={count === 0}><h2>{label}</h2><strong>{count}{label === "미종료 기록" ? "건" : "명"}</strong></section>)}
       </div>
       <section className="ws-live-card" aria-label="미종료 근무 확인"><h2>미종료 근무 확인</h2>{missing.length ? <ul>{missing.map(m => <li key={m.id}><Link href={`/${area}/attendance?employeeId=${encodeURIComponent(m.employeeId)}&workDate=${m.date}`}>{m.name} · {m.date} 출근 후 미종료 · 기록 확인 →</Link></li>)}</ul> : <p>이전 근무일의 미종료 기록이 없습니다.</p>}</section>
       {area === "admin" && <section className="ws-live-card" aria-label="부서별 오늘 현황"><h2>부서별 오늘 현황</h2>{rows.length ? <div className="ws-live-table ws-management-table"><table>
@@ -81,7 +81,7 @@ export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
         <p>서울 시간 · 월~일 {data.from}~{data.to} · 휴게를 제외한 실제 시각 기준</p>
               <label>이름 검색<input type="search" aria-label="이름 검색" placeholder="이름 검색" value={search} onChange={e => setSearch(e.target.value)} /></label>
 {currentWeek && <label>목록 상태<select value={stateFilter} onChange={e => setStateFilter(e.target.value)}><option value="">상태 전체</option>{Object.entries(states).map(([v,label]) => <option key={v} value={v}>{label}</option>)}</select></label>}
-        <div className="ws-live-table ws-management-table ws-overview-list"><table><thead><tr><th>직원</th><th>부서</th>{currentWeek && <><th>현재 상태</th><th>오늘 실근로</th></>}<th>조회 주 실근로</th><th>확인 사항</th></tr></thead><tbody>{visible.map(e => <tr key={e.id}><th scope="row"><Link href={`/${area}/attendance?employeeId=${encodeURIComponent(e.id)}&from=${data.from}&to=${nextDate(data.to)}${currentWeek ? `&workDate=${data.today}` : ""}`}>{e.name} →</Link></th><td data-label="부서">{e.department}</td>{currentWeek && <><td data-label="현재 상태">{states[e.state]}{e.onLeave && " · 승인 휴가·반차"}</td><td data-label="오늘 실근로">{duration(e.todayMinutes)}</td></>}<td data-label="조회 주 실근로">{duration(e.weekMinutes)}{e.provisional && " (잠정)"}</td><td data-label="확인 사항">{currentWeek && e.missingDates.length ? `미종료 ${e.missingDates.length}건 · ` : ""}{e.unresolved ? "계산 미확정 항목 있음" : "—"}{e.weekMinutes > 3120 && " · 표시 범위 내 52시간 초과"}</td></tr>)}</tbody></table></div>
+        <div className="ws-live-table ws-management-table ws-overview-list"><table><thead><tr><th>직원</th><th>부서</th>{currentWeek && <><th>현재 상태</th><th>오늘 실근로</th></>}<th>조회 주 실근로</th><th>확인 사항</th></tr></thead><tbody>{visible.map(e => <tr key={e.id}><th scope="row"><Link href={`/${area}/attendance?employeeId=${encodeURIComponent(e.id)}&from=${data.from}&to=${nextDate(data.to)}${currentWeek ? `&workDate=${data.today}` : ""}`}>{e.name} →</Link></th><td data-label="부서">{e.department}</td>{currentWeek && <><td data-label="현재 상태">{states[e.state]}{e.onLeave && " · 승인 휴가·반차"}</td><td data-label="오늘 실근로">{duration(e.todayMinutes)}</td></>}<td data-label="조회 주 실근로">{duration(e.weekMinutes)}{e.provisional && " (잠정)"}</td><td data-label="확인 사항">{currentWeek && e.missingDates.length ? `미종료 ${e.missingDates.length}건 · ` : ""}{e.unresolvedDates.length ? <Link href={unresolvedHref(area, e.id, e.unresolvedDates, data)}>계산 미확정 {e.unresolvedDates.length}건 · {e.unresolvedDates.length === 1 ? `${e.unresolvedDates[0]} 확인 →` : "목록 확인 →"}</Link> : "—"}{e.weekMinutes > 3120 && " · 표시 범위 내 52시간 초과"}</td></tr>)}</tbody></table></div>
         {!visible.length && <StatusMessage tone="info">조회 결과가 없습니다.</StatusMessage>}
         <p>월~일은 화면 조회 범위입니다. 주 시작일·경보 정책은 미정이며 진행 중 근무는 잠정 집계합니다.</p>
       </section>
@@ -89,7 +89,7 @@ export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
         {!data.settlements?.length ? <p>등록된 정산 기간이 없습니다.</p> : data.settlements.map(s => <div key={s.id} className="ws-live-settlement"><h3>{s.from}~{s.to} (종료일 제외)</h3><p>상태 {s.status === "FINALIZED" ? "확정" : s.status === "CALCULATED" ? "계산 완료" : "진행 중"} · 계산 {s.calculations}명 · 미확정 {s.unresolved}명</p><p>추가 지급액 {s.additionalPay === null ? "미확정" : `${s.additionalPay}원`} · 총액 {s.totalPay === null ? "미확정" : `${s.totalPay}원`}</p></div>)}
         <p>저장된 계산 대상의 합계입니다. 미등록 직원의 임금은 포함하지 않습니다.</p><Link href="/admin/settlements">정산 목록 보기 →</Link>
       </section>}
-      <p className="ws-live-note">실제 DB 조회 · {dateTime(data.asOf)} 기준 · 30초마다 갱신</p>
+      <p className="ws-live-note">마지막 갱신 {dateTime(data.asOf)} · 30초마다 자동 갱신</p>
     </>}
   </div>;
 }

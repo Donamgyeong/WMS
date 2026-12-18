@@ -35,7 +35,7 @@ test("검색·상태 적용 후에도 상세 근거를 유지하고 목록으로
   await expect(events).toContainText("출근");
   await expect(page.getByLabel("직원", { exact: true })).toHaveValue("");
   await expect(records.getByRole("row")).toHaveCount(2);
-  await page.getByRole("button", { name: "상세 닫기 · 목록으로" }).click();
+  await page.getByRole("button", { name: "닫기" }).click();
   await expect(events).toHaveCount(0);
   await expect(records.getByRole("row")).toHaveCount(2);
   await expect(page.getByLabel("이름·내용 검색", { exact: true })).toHaveValue("employee");
@@ -56,7 +56,7 @@ test("상세 열기·닫기는 목록 페이지를 보존하고 새 조건 적�
   await expect(records).toContainText("2/2 페이지");
   await records.getByRole("button", { name: /employee.*선택/ }).first().click();
   await expect(page.getByRole("region", { name: "원본 이벤트", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "상세 닫기 · 목록으로" }).click();
+  await page.getByRole("button", { name: "닫기" }).click();
   await expect(records).toContainText("2/2 페이지");
   await page.getByRole("button", { name: "기간 조회", exact: true }).click();
   await expect(records).toContainText("1/2 페이지");
@@ -70,7 +70,7 @@ test("화면 목적에 맞는 필터와 계산 대상을 사용하고 새로고�
   await page.goto("/admin/contracts?employeeId=employee");
   await expect(page.getByLabel("기준일", { exact: true })).toBeVisible();
   await expect(page.getByLabel("종료일", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "계약 등록·새 버전 생성", exact: true }).click();
+  await page.getByRole("button", { name: "신규 계약", exact: true }).click();
   const contract = page.getByRole("dialog");
   await expect(contract.getByLabel("대상 직원")).toHaveValue("employee");
   await contract.getByRole("button", { name: "닫기", exact: true }).click();
@@ -107,7 +107,7 @@ test("조회 실패·빈 결과를 구분하고 재시도할 수 있다", async 
   await page.route("**/api/admin/management/admin-organization?*", route => route.fulfill({ status: 503, json: { error: "일시적인 조회 오류" } }));
   await page.goto("/admin/organization"); await expect(page.getByRole("main").getByRole("alert")).toContainText("일시적인 조회 오류");
   await page.unroute("**/api/admin/management/admin-organization?*");
-  await page.getByRole("button", { name: "적용 조건 새로고침" }).click();
+  await page.getByRole("button", { name: "새로고침" }).click();
   await page.getByLabel("이름·내용 검색", { exact: true }).fill("없는 직원");
   await page.getByRole("button", { name: "조회", exact: true }).click();
   await expect(page.getByRole("region", { name: "직원 목록", exact: true })).toContainText("조회 결과가 없습니다.");

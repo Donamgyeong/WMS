@@ -21,7 +21,12 @@ export function summarizeRestWeekdays(sets: readonly (readonly number[])[]): { r
   }
   return { rest, mixed };
 }
+/** 근무 종료와 계산 확정은 별개다. 열린 근무는 잠정 집계, 미확정 사유가 남은 기록은 미확정, 나머지는 계산 완료로 표시한다. */
+export function calculationStatus(c: { provisional: boolean; unresolvedReasons: readonly string[] }) {
+  return c.provisional ? "잠정 집계" : c.unresolvedReasons.length ? "미확정" : "계산 완료";
+}
 export function nextDate(date: string) { return new Date(Date.parse(`${date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10); }
+export function previousDate(date: string) { return new Date(Date.parse(`${date}T00:00:00Z`) - 86400000).toISOString().slice(0, 10); }
 export function monthRange(month: string) {
   const [year, number] = month.split("-").map(Number);
   return { from: `${month}-01`, to: `${number === 12 ? year + 1 : year}-${String(number === 12 ? 1 : number + 1).padStart(2, "0")}-01` };

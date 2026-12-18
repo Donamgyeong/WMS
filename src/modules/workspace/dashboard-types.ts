@@ -1,7 +1,7 @@
 export type OverviewEmployee = {
   id: string; name: string; departmentId: string | null; department: string;
   state: string; todayMinutes: number; weekMinutes: number; provisional: boolean;
-  missingDates: string[]; onLeave: boolean; unresolved: boolean;
+  missingDates: string[]; onLeave: boolean; unresolvedDates: string[];
 };
 export type Overview = {
   area: "team" | "admin"; today: string; from: string; to: string; asOf: string;

@@ -91,13 +91,15 @@ export function CorrectionClient({ mode = "employee", initialSessionId, initialW
     if (statusFilter === "DONE") return ["APPROVED", "REJECTED"].includes(r.status);
     return !statusFilter || r.status === statusFilter;
   });
-  return <div className="ws-live"><p className="ws-live-eyebrow">{mode === "admin" ? "ADMIN WORKSPACE" : "MY WORKSPACE"}</p><h1>{mode === "admin" ? "근태 정정 승인" : "내 근태 정정 신청"}</h1><p>{mode === "admin" ? "대상 근무일과 신청 전후 기록을 비교하고 처리 사유를 입력하세요." : "실제 기록과 다른 시각을 수정하거나 누락·중복 기록을 정정하세요. 원본은 보존합니다."}</p>
-    {mode === "employee" && returnTo && <Link href={safePersonalReturn(returnTo)}>이전 근태 조회로 돌아가기 →</Link>}
-    {error && <StatusMessage tone="error" title="정정 처리 실패">{error}</StatusMessage>}{notice && <StatusMessage tone="success">{notice}</StatusMessage>}{!data && !error && <StatusMessage tone="loading">정정 정보를 불러오는 중입니다.</StatusMessage>}
-    <section className="ws-live-card" aria-label="승인 알림"><h2>알림{data ? ` · 미읽음 ${data.unreadCount}건` : ""}</h2>
+  const notices = <section className="ws-live-card" aria-label="승인 알림"><h2>알림{data ? ` · 미읽음 ${data.unreadCount}건` : ""}</h2>
       {data?.notifications.map(n => <p key={n.id}><a href={`#request-${n.requestId}`} onClick={() => setStatusFilter("")}>{n.title}</a> · {at(n.createdAt)} {n.readAt ? "읽음" : <button className="ws-secondary" disabled={busy} onClick={() => void mutate("read", { id: n.id })}>읽음 처리</button>}</p>)}
       {data?.notifications.length === 0 && <p>알림이 없습니다.</p>}
-    </section>
+    </section>;
+  const pendingCount = data?.requests.filter(r => r.status === "PENDING").length ?? 0;
+  return <div className="ws-live"><h1>{mode === "admin" ? `근태 정정 승인${data ? ` · 승인 대기 ${pendingCount}건` : ""}` : "내 근태 정정 신청"}</h1><p>{mode === "admin" ? "대상 근무일과 신청 전후 기록을 비교하고 처리 사유를 입력하세요." : "실제 기록과 다른 시각을 수정하거나 누락·중복 기록을 정정하세요. 원본은 보존합니다."}</p>
+    {mode === "employee" && returnTo && <Link href={safePersonalReturn(returnTo)}>이전 근태 조회로 돌아가기 →</Link>}
+    {error && <StatusMessage tone="error" title="정정 처리 실패">{error}</StatusMessage>}{notice && <StatusMessage tone="success">{notice}</StatusMessage>}{!data && !error && <StatusMessage tone="loading">정정 정보를 불러오는 중입니다.</StatusMessage>}
+    {mode !== "admin" && notices}
     {mode === "employee" && <section className="ws-live-card"><h2>정정할 근무 기록</h2>
       <form className="ws-correction-form" onChange={() => setPreview(null)} onSubmit={e => { e.preventDefault(); prepare(); }}>
         <fieldset disabled={busy} className="ws-correction-fields">
@@ -129,5 +131,6 @@ export function CorrectionClient({ mode = "employee", initialSessionId, initialW
       {mode === "admin" && r.status === "APPROVED" && r.workDate && <p><Link href={`/admin/settlements?employeeId=${encodeURIComponent(r.employeeId)}&month=${r.workDate.slice(0, 7)}`}>{r.employeeName} · {r.workDate.slice(0, 7)} 정산·별도 정정 검토 →</Link></p>}
       {mode === "admin" && data.canApprove && r.employeeId !== data.employeeId && ["PENDING", "UNDECIDED"].includes(r.status) && <div className="ws-live-filters"><label>처리 사유<input aria-label={`처리 사유 ${r.id}`} maxLength={2000} value={decisionReason[r.id] ?? ""} onChange={e => setDecisionReason(v => ({ ...v, [r.id]: e.target.value }))} /></label><button disabled={busy || r.status === "UNDECIDED" || !decisionReason[r.id]?.trim()} onClick={() => void mutate("decide", { id: r.id, decision: "APPROVED", reason: decisionReason[r.id] })}>승인</button><button className="ws-danger" disabled={busy || !decisionReason[r.id]?.trim()} onClick={() => void mutate("decide", { id: r.id, decision: "REJECTED", reason: decisionReason[r.id] })}>반려</button></div>}
     </article>; })}{requests?.length === 0 && <p>정정 요청이 없습니다.</p>}</section>
+    {mode === "admin" && notices}
   </div>;
 }

@@ -7,7 +7,7 @@ import { getDb } from "@/db";
 import { attendanceEvents, attendanceCorrections, employeePolicyAssignments, workPolicies, holidayCalendars, holidays, workSchedules, leaveRecords, workSessions } from "@/db/schema";
 import { dayAfter, midnight, type DayContext } from "./engine";
 import { effectivePartialKind, leaveMinutesOf, partialLeaveKind, partialLeaveRules } from "@/modules/policy/leave";
-import { COMMON_CALENDAR_ID, commonDay } from "@/modules/calendar/common";
+import { COMMON_CALENDAR_ID, commonDay, isStatutoryHoliday } from "@/modules/calendar/common";
 export type Db = ReturnType<typeof getDb>;
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export async function loadInput(tx: Tx, source: Pick<typeof workSessions.$inferSelect, "id" | "employeeId" | "workDate" | "clockOutAt">, asOf: Date, proposed?: { id: string; changes: CorrectionChange[] }) {
@@ -28,7 +28,7 @@ export async function loadInput(tx: Tx, source: Pick<typeof workSessions.$inferS
     const policy = assignments.filter(p => active(p.assignment, day) && active(p.policy, day));
     const settings = policy.length === 1 ? parseSettings(policy[0].policy.settings) : undefined;
     const dayType = commonDay(day, calendarHolidays, settings?.restWeekdays);
-    const holiday = dayType === "HOLIDAY";
+    const holiday = isStatutoryHoliday(day, calendarHolidays, settings?.weeklyHolidayWeekdays);
     const dayLeaves = leaves.filter(l => l.startAt < midnight(dayAfter(day)) && l.endAt > midnight(day));
     const leave = dayLeaves.length > 0;
     const partialKind = partialLeaveKind(dayLeaves);

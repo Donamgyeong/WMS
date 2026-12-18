@@ -43,7 +43,11 @@ export const defaultSettings = { ...Object.fromEntries([...Object.keys(choices).
  * 근로 정책 문서(docs/work-policy.md)가 확정한 신규 정책 입력 기본값. 문서 §4.2·§4.4·§5.3·§7 기준.
  * parseSettings의 생략 기본값(defaultSettings)과 분리한다: 이미 저장된 정책의 의미는 바꾸지 않고, 새 정책·새 버전 등록 화면의 초기값으로만 쓴다.
  */
-export const workPolicyDefaults: Partial<{ [K in keyof PolicySettings]: PolicySettings[K] }> = {
+/**
+ * holidayPremium 0.5는 통상시급의 추가 가산분이다. 휴일 8시간 이내는 1.0+0.5=1.5배이고, 8시간 초과분은 연장 시급(1.5배)에 같은 가산을 더해 2.0배가 되어 §4.4와 일치한다.
+ * overtimeApproval·allocation은 사용자가 문서 기준(§5.3·§7)으로 확정했다(2026-12-18).
+ */
+export const workPolicyDefaults: Partial<PolicySettings> = {
   nightEndHour: 6, nonOvertimeNight: "ADD_PREMIUM", nightPremium: "0.5", nightOvertimeAddition: "0.5", holidayPremium: "0.5",
   allocation: "CHRONOLOGICAL", holidayInclusion: "EXCLUDE", overtimeApproval: "NOT_REQUIRED",
 };

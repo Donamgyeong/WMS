@@ -180,6 +180,6 @@ function targetFields(data: Configuration, action: Action, id: string): Fields {
     return values;
 }
 
-function policyFields(policy?: Configuration["policies"][number]): Fields {
+export function policyFields(policy?: Configuration["policies"][number]): Fields {
   return { ...Object.fromEntries(Object.entries(basePolicyFields).map(([key, definition]) => [key, String(policy?.[key as keyof typeof basePolicyFields] ?? definition.default)])), ...Object.fromEntries(Object.entries({ ...defaultSettings, ...(policy ? {} : workPolicyDefaults), halfDayBreakMinutes: policy?.halfDayBreakMinutes ?? null, holidayMultiplier: policy?.holidayMultiplier ?? null, ...policy?.settings }).map(([key, value]) => [`policy.${key}`, value === null ? "" : String(value)])) };
 }

@@ -32,6 +32,7 @@ const reasons: Record<string, string> = {
   HOURLY_OVERTIME: "시간 휴가일의 연장 기준을 관리자에게 확인해 주세요.", HOURLY_BREAK: "시간 휴가일의 휴게 기준을 관리자에게 확인해 주세요.", HALF_DAY_OVERTIME: "반차일의 연장 기준을 관리자에게 확인해 주세요.", HALF_DAY_BREAK: "반차일의 휴게 기준을 관리자에게 확인해 주세요.",
   HOLIDAY_CLASSIFICATION: "근무일·휴일 일정 등록 여부를 관리자에게 확인해 주세요.",
   NIGHT_END_UNDECIDED: "야간근로 계산 기준을 관리자에게 확인해 주세요.",
+  WEEKLY_OVERTIME_BASIS_UNAVAILABLE: "주 40시간 초과 연장 판정 기준(주 시작일)을 관리자에게 확인해 주세요.",
   OVERTIME_APPROVAL_PENDING: "연장근무 승인 확인이 필요합니다.", OVERTIME_APPROVAL_UNDECIDED: "연장근무 승인 기준을 관리자에게 확인해 주세요.",
   CORRECTION_REPLAY_PENDING: "승인된 정정의 계산 반영을 관리자에게 요청해 주세요.",
   CALENDAR_TIMEZONE_UNSUPPORTED: "근무 캘린더의 시간대를 관리자에게 확인해 주세요.",

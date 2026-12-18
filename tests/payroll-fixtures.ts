@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import { seed } from "./fixtures";
 import { seedAttendance } from "./attendance-fixtures";
 import { defaultSettings } from "../src/modules/policy/settings";
-export const payrollSettings = { ...defaultSettings, allocation: "CHRONOLOGICAL", allowanceComparison: "ENSURE_STATUTORY", rounding: "HALF_UP", monthAttribution: "WORK_DATE", nightEndHour: 6, nonOvertimeNight: "BASE_ONLY", overtimeApproval: "NOT_REQUIRED" };
+export const payrollSettings = { ...defaultSettings, allocation: "CHRONOLOGICAL", allowanceComparison: "ENSURE_STATUTORY", rounding: "HALF_UP", monthAttribution: "WORK_DATE", nightEndHour: 6, weekStartsOn: 1, nonOvertimeNight: "BASE_ONLY", overtimeApproval: "NOT_REQUIRED" };
 export async function seedPayroll(pool: Pool) {
   await seed(pool); await seedAttendance(pool); await pool.query("TRUNCATE payroll.payroll_periods CASCADE");
   // Only employee was employed during the November 2026 settlement fixture.

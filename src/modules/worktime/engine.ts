@@ -1,7 +1,11 @@
 import type { PolicySettings } from "@/modules/policy/settings";
 import { nextState, workDate, type Event, type State } from "@/modules/attendance/domain";
 
-export const ENGINE_VERSION = "worktime-v2";
+export const ENGINE_VERSION = "worktime-v3-weekly";
+/** 법정 주 근로시간(문서 §2.1·§4.1): 휴게 제외 주 40시간. */
+export const WEEKLY_LEGAL_MINUTES = 2400;
+/** 주 연장근로 한도(문서 §4.1·§6.2): 법정 예외가 아니면 주 12시간. 7일 단위 집계에서만 판정한다. */
+export const WEEKLY_OVERTIME_LIMIT_MINUTES = 720;
 const MINUTE = 60_000;
 export type Segment = {
   startedAt: Date; endedAt: Date; durationMinutes: number;
@@ -15,6 +19,13 @@ export type DayContext = {
 export type CalculationInput = {
   events: (Event & { verificationStatus?: string })[]; asOf: Date;
   days: DayContext[]; nightEndHour?: number;
+  /**
+   * 같은 주 앞선 근무일의 휴일이 아닌 소정(연장 아닌) 근로 분. 주 40시간 초과 연장 판정에 쓴다.
+   * undefined는 주 판정을 쓰지 않음, null은 주 시작일 미정으로 판정할 수 없음을 뜻한다.
+   */
+  weekPriorRegularMinutes?: number | null;
+  /** 주 연장 판정 기준(분). 파트타임은 계약 주 소정근로시간(§6.2). 생략하면 법정 2400분. */
+  weeklyLimitMinutes?: number;
 };
 export class WorktimeError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -22,6 +33,13 @@ export class WorktimeError extends Error {
 export function midnight(day: string) { return new Date(`${day}T00:00:00+09:00`); }
 // Asia/Seoul has a fixed +09:00 offset for the supported contemporary attendance dates.
 export function dayAfter(day: string) { return workDate(new Date(midnight(day).getTime() + 86_400_000)); }
+const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
+/** 주 시작 요일로 거슬러 올라간 주의 첫 날. */
+export function weekStartOf(day: string, weekStartsOn: number) {
+  let d = day;
+  for (let back = (weekday(day) - weekStartsOn + 7) % 7; back > 0; back--) d = new Date(midnight(d).getTime() - 3_600_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
+  return d;
+}
 export function calculate(input: CalculationInput) {
   if (!Number.isFinite(input.asOf.getTime())) throw new WorktimeError(400, "잘못된 계산 기준 시각입니다.");
   if (input.nightEndHour !== undefined && (!Number.isInteger(input.nightEndHour) || input.nightEndHour < 0 || input.nightEndHour > 22)) throw new WorktimeError(400, "야간 종료 시각은 0~22 정수여야 합니다.");
@@ -53,7 +71,7 @@ export function calculate(input: CalculationInput) {
   const origin = input.days.find(d => d.date === originDay);
   const requiredBreakMinutes = origin?.requiredBreakMinutes ?? null;
   if (state === "FINISHED" && requiredBreakMinutes !== null && breakMs < requiredBreakMinutes * MINUTE) reasons.add("BREAK_REQUIREMENT_UNMET");
-  let accumulatedMs = 0;
+  let accumulatedMs = 0, regularMs = 0;
   const segments: Segment[] = [];
   for (const interval of intervals) {
     let cursor = interval.start.getTime();
@@ -71,10 +89,16 @@ export function calculate(input: CalculationInput) {
       const overtimeSetting = leavePrefix === "HOURLY" ? "UNDECIDED" : leavePrefix === "QUARTER_DAY" ? origin?.settings?.quarterDayOvertime : origin?.settings?.halfDayOvertime;
       const halfDayResolved = origin?.halfDayPolicyEligible !== false && context?.halfDayPolicyEligible !== false && origin?.settings !== undefined && overtimeSetting !== "UNDECIDED";
       const threshold = origin?.overtimeThresholdMinutes === undefined ? origin?.requiredMinutes : origin.overtimeThresholdMinutes;
+      // 휴일근로는 주 40시간 판정에서 제외한다(휴일 가산으로 따로 지급). 휴일이 아닌 날만 주 누적을 본다.
+      const weekPrior = input.weekPriorRegularMinutes;
+      const weeklyApplies = weekPrior !== undefined && context?.holiday === false;
+      if (weeklyApplies && weekPrior === null) issues.push("WEEKLY_OVERTIME_BASIS_UNAVAILABLE");
+      const weeklyRemainingMs = weeklyApplies && weekPrior !== null ? (Math.min(WEEKLY_LEGAL_MINUTES, input.weeklyLimitMinutes ?? WEEKLY_LEGAL_MINUTES) - weekPrior) * MINUTE - regularMs : null;
+      const weeklyExceeded = weeklyRemainingMs !== null && weeklyRemainingMs <= 0;
       let overtime: boolean | null = null;
       if (threshold == null || !samePolicy) issues.push("POLICY_BOUNDARY_OR_MISSING");
       else if (halfDay && !halfDayResolved) issues.push(`${leavePrefix}_OVERTIME`);
-      else overtime = accumulatedMs >= threshold * MINUTE;
+      else overtime = accumulatedMs >= threshold * MINUTE || weeklyExceeded;
       if (halfDay && requiredBreakMinutes === null) issues.push(`${leavePrefix}_BREAK`);
       if (context?.holiday == null) issues.push("HOLIDAY_CLASSIFICATION");
       const nightEndHour = input.nightEndHour ?? context?.settings?.nightEndHour ?? undefined;
@@ -86,11 +110,13 @@ export function calculate(input: CalculationInput) {
       const boundaries = [interval.end.getTime(), endOfDay, startOfDay + 22 * 3_600_000];
       if (nightEndHour !== undefined) boundaries.push(startOfDay + nightEndHour * 3_600_000);
       if (threshold != null && samePolicy && (!halfDay || halfDayResolved) && accumulatedMs < threshold * MINUTE) boundaries.push(cursor + threshold * MINUTE - accumulatedMs);
+      if (overtime === false && weeklyRemainingMs !== null && weeklyRemainingMs > 0) boundaries.push(cursor + weeklyRemainingMs);
       const end = Math.min(...boundaries.filter(n => n > cursor));
       if (overtime && origin?.settings?.overtimeApproval !== "NOT_REQUIRED") issues.push(origin?.settings?.overtimeApproval === "REQUIRED" ? "OVERTIME_APPROVAL_PENDING" : "OVERTIME_APPROVAL_UNDECIDED");
       issues.forEach(r => reasons.add(r));
       segments.push({ startedAt: new Date(cursor), endedAt: new Date(end), durationMinutes: (end - cursor) / MINUTE, isOvertime: overtime, isNight: night, isHolidayWork: context?.holiday ?? null, unresolvedReasons: issues });
       accumulatedMs += end - cursor;
+      if (overtime === false && context?.holiday === false) regularMs += end - cursor;
       cursor = end;
     }
   }
@@ -130,6 +156,6 @@ export function aggregate(sessions: AggregateSession[], periods: Period[], basis
         session.calculation.unresolvedReasons.forEach(r => unresolved.add(r));
       }
     }
-    return { key: period.key, start: period.start, end: period.end, actualWorkMinutes: actualMs / MINUTE, overtimeMinutes: overtimeKnown ? overtimeMs / MINUTE : null, nightMinutes: nightKnown ? nightMs / MINUTE : null, holidayMinutes: holidayKnown ? holidayMs / MINUTE : null, exceeds52Hours: actualMs > 3120 * MINUTE, sessionIds: selected, unresolvedReasons: [...unresolved].sort() };
+    return { key: period.key, start: period.start, end: period.end, actualWorkMinutes: actualMs / MINUTE, overtimeMinutes: overtimeKnown ? overtimeMs / MINUTE : null, nightMinutes: nightKnown ? nightMs / MINUTE : null, holidayMinutes: holidayKnown ? holidayMs / MINUTE : null, exceeds52Hours: actualMs > 3120 * MINUTE, exceedsWeeklyOvertimeLimit: period.end.getTime() - period.start.getTime() === 7 * 86_400_000 && (overtimeKnown ? overtimeMs > WEEKLY_OVERTIME_LIMIT_MINUTES * MINUTE : null), sessionIds: selected, unresolvedReasons: [...unresolved].sort() };
   });
 }

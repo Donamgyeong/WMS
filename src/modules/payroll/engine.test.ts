@@ -36,17 +36,18 @@ describe("기본급 + 초과 연장 임금", () => {
     const r = run([segment(60, { isOvertime: true, isNight: true })], { includedMinutes: 0, settings: { ...settings, nightOvertimeAddition: null } });
     expect(r.status).toBe("UNRESOLVED"); expect(r.unresolvedReasons).toContain("NIGHT_OVERTIME_ADDITION_UNDECIDED"); expect(r.additionalOvertimePay).toBeNull(); expect(r.totalCalculatedPay).toBeNull();
   });
-  it("포함 시간 안의 야간 연장은 추가 가산 미정이어도 금액에 영향이 없다", () => {
-    const r = run([segment(60, { isOvertime: true, isNight: true })], { settings: { ...settings, nightOvertimeAddition: null } });
-    expect(r.status).toBe("CALCULATED"); expect(r.additionalOvertimePay).toBe("0");
+  it("포함 시간 안의 야간 연장도 야간 추가 가산(통상시급 × 0.5)을 별도 지급한다", () => {
+    const r = run([segment(60, { isOvertime: true, isNight: true })]);
+    expect(r.status).toBe("CALCULATED"); expect(r.includedOvertimeMinutes).toBe("60"); expect(r.payableOvertimeMinutes).toBe("0"); expect(r.additionalOvertimePay).toBe("5000");
+    const undecided = run([segment(60, { isOvertime: true, isNight: true })], { settings: { ...settings, nightOvertimeAddition: null } });
+    expect(undecided.unresolvedReasons).toContain("NIGHT_OVERTIME_ADDITION_UNDECIDED"); expect(undecided.additionalOvertimePay).toBeNull();
   });
-  it("일반·야간이 섞여 포함 시간을 넘으면 배정 순서에 따라 금액이 달라진다", () => {
+  it("일반·야간 연장이 섞여도 야간 가산을 별도 지급하므로 배정 순서는 총액에 영향이 없다", () => {
     const segments = [segment(60, { isOvertime: true }), segment(60, { isOvertime: true, isNight: true }, 60)];
-    const general = run(segments, { includedMinutes: 60, settings: { ...settings, allocation: "GENERAL_FIRST" } });
-    const night = run(segments, { includedMinutes: 60, settings: { ...settings, allocation: "NIGHT_FIRST" } });
-    expect(general.additionalOvertimePay).toBe("20000"); expect(night.additionalOvertimePay).toBe("15000");
-    const undecided = run(segments, { includedMinutes: 60, settings: { ...settings, allocation: "UNDECIDED" } });
-    expect(undecided.unresolvedReasons).toContain("ALLOCATION_UNDECIDED"); expect(undecided.additionalOvertimePay).toBeNull();
+    for (const allocation of ["GENERAL_FIRST", "NIGHT_FIRST", "CHRONOLOGICAL", "UNDECIDED"] as const) {
+      const r = run(segments, { includedMinutes: 60, settings: { ...settings, allocation } });
+      expect(r.additionalOvertimePay).toBe("20000"); expect(r.unresolvedReasons).not.toContain("ALLOCATION_UNDECIDED");
+    }
   });
   it("배정 순서 미정이어도 연장 종류가 하나뿐이면 계산한다", () => {
     const r = run([segment(1200, { isOvertime: true })], { settings: { ...settings, allocation: "UNDECIDED" } });
@@ -78,7 +79,7 @@ describe("기본급 + 초과 연장 임금", () => {
     });
     it("‘포괄 포함’이면 휴일 연장도 포함 시간을 먼저 사용하고 가산도 포함된다", () => {
       const r = run([segment(60, { isOvertime: true, isHolidayWork: true })], { settings: { ...holiday, holidayInclusion: "INCLUDE" } });
-      expect(r.includedOvertimeMinutes).toBe("60"); expect(r.payableOvertimeMinutes).toBe("0"); expect(r.additionalOvertimePay).toBe("0");
+      expect(r.includedOvertimeMinutes).toBe("60"); expect(r.payableOvertimeMinutes).toBe("0"); expect(r.additionalOvertimePay).toBe("5000");
     });
     it("가산 비율이나 휴일 연장 포괄 포함 여부가 미정이면 금액을 확정하지 않는다", () => {
       const noPremium = run([segment(60, { isHolidayWork: true })], { settings: { ...holiday, holidayPremium: null } });

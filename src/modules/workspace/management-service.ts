@@ -126,10 +126,10 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     unavailable.push("근무지 삭제·사용 중지");
   } else if (key === "admin-contracts") {
     const contracts = await db.select().from(s.compensationContracts).where(employeeScope(s.compensationContracts.employeeId)).orderBy(desc(s.compensationContracts.effectiveFrom));
-    add("계약 이력", ["직원·부서", "월 기본급", "연장 시급", "유효 기간", "기본급 포함 연장시간", "종전 시급·고정수당 (참고)"], contracts.map(c => row(c.id, [names.get(c.employeeId), money(c.baseSalary), money(c.overtimeHourlyRate), effective(c), minutes(c.includedOvertimeMinutes), c.hourlyRate === null && c.fixedOvertimeAllowance === null ? "—" : `${money(c.hourlyRate)} · ${money(c.fixedOvertimeAllowance ?? "0")}`], { employeeId: c.employeeId })));
+    add("계약 이력", ["직원·부서", "월 고정급여", "연장 시급", "유효 기간", "고정 연장시간", "기준시간·주 소정근로", "종전 시급·고정수당 (참고)"], contracts.map(c => row(c.id, [names.get(c.employeeId), money(c.baseSalary), c.monthlyStandardHours !== null && c.baseSalary !== null ? `기본 시급×1.5 파생 (약 ${Math.round(Number(c.baseSalary) / (Number(c.monthlyStandardHours) + c.includedOvertimeMinutes / 60 * 1.5) * 1.5).toLocaleString("ko-KR")}원)` : money(c.overtimeHourlyRate), effective(c), minutes(c.includedOvertimeMinutes), c.monthlyStandardHours === null ? "미등록 (종전 계약)" : `${Number(c.monthlyStandardHours)}시간 · 주 ${c.weeklyScheduledMinutes ?? 2400}분`, c.hourlyRate === null && c.fixedOvertimeAllowance === null ? "—" : `${money(c.hourlyRate)} · ${money(c.fixedOvertimeAllowance ?? "0")}`], { employeeId: c.employeeId })));
     add("기준일 계약 상태", ["직원·부서", "계약"], selected.map(p => {
       const current = contracts.find(c => c.employeeId === p.id && c.effectiveFrom <= query.from && (!c.effectiveTo || c.effectiveTo > query.from));
-      return row(p.id, [names.get(p.id), !current ? "기준일 유효 계약 없음" : current.baseSalary === null || current.overtimeHourlyRate === null ? "기본급·연장 시급 미확정" : "기준일 유효"], { employeeId: p.id });
+      return row(p.id, [names.get(p.id), !current ? "기준일 유효 계약 없음" : current.baseSalary === null || (current.overtimeHourlyRate === null && current.monthlyStandardHours === null) ? "월 고정급여·기준시간(또는 종전 연장 시급) 미확정" : "기준일 유효"], { employeeId: p.id });
     }));
     unavailable.push("월중 계약 변경 시 기본급·포함 연장시간 적용 (계산 미확정으로 보존)");
   } else if (key === "admin-settlements") {

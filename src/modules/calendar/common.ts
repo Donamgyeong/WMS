@@ -11,3 +11,8 @@ export function commonDay(date: string, holidays: readonly { holidayDate: string
 export function commonRestWeekdays(sets: readonly (readonly number[])[]) {
   return sets.length ? [0, 1, 2, 3, 4, 5, 6].filter(day => sets.every(set => set.includes(day))) : undefined;
 }
+/** 휴일근로 판정. 공통 캘린더 휴일이거나 정책의 정기 주휴 요일이면 법정 유급휴일이다. 토요일 같은 일반 휴무 요일은 포함하지 않는다. */
+export function isStatutoryHoliday(date: string, holidays: readonly { holidayDate: string }[], weeklyHolidayWeekdays: readonly number[] = [0]) {
+  if (holidays.some(h => h.holidayDate === date)) return true;
+  return weeklyHolidayWeekdays.includes(new Date(`${date}T00:00:00Z`).getUTCDay());
+}

@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { basePolicyFields, choices, numberSettings, decimalSettings, defaultSettings, DEFAULT_REST_WEEKDAYS, weekdayLabels } from "@/modules/policy/settings";
+import { hourUnitLabels, isHourUnit } from "@/modules/policy/units";
+import { HourInput } from "@/modules/policy/hour-input";
+import { basePolicyFields, choices, numberSettings, decimalSettings, defaultSettings, workPolicyDefaults, DEFAULT_REST_WEEKDAYS, DEFAULT_WEEKLY_HOLIDAY_WEEKDAYS, weekdayLabels } from "@/modules/policy/settings";
 import { policyFieldGroups } from "./policy-field-groups";
 import { LocationPicker } from "./location-picker";
 import { roleLabel } from "@/modules/identity/role-labels";
@@ -10,7 +12,12 @@ type Fields = Record<string, string>;
 /** 미정 선택지는 제공하지 않으므로 값이 없거나 미정인 기존 정책은 첫 구체 선택지로 표시한다. */
 export function policyChoice(key: keyof typeof choices, value?: string) {
   const options = Object.keys(choices[key].options).filter(v => v !== "UNDECIDED");
-  return value && options.includes(value) ? value : options[0];
+  const documented = workPolicyDefaults[key];
+  return value && options.includes(value) ? value : typeof documented === "string" && options.includes(documented) ? documented : options[0];
+}
+/** 필드 문자열을 주휴 요일 배열로 바꾼다. 값이 없으면 문서 기본값(일요일)이다. */
+export function weeklyHolidayValues(value?: string) {
+  return value === undefined ? [...DEFAULT_WEEKLY_HOLIDAY_WEEKDAYS] : value.split(",").filter(Boolean).map(Number);
 }
 /** 필드 문자열("0,6")을 휴무 요일 배열로 바꾼다. 값이 없으면 종전 규칙(토·일)이다. */
 export function restWeekdayValues(value?: string) {
@@ -81,7 +88,7 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
       body.roles = (fields.roles ?? "EMPLOYEE").split(",").filter(Boolean);
       body.departmentIds = (fields.roles ?? "EMPLOYEE").split(",").includes("MANAGER") ? (fields.departmentIds ?? "").split(",").filter(Boolean) : [];
     }
-    if (action === "policy.create" || updatingPolicy) body.settings = Object.fromEntries(Object.entries(defaultSettings).map(([key, value]) => [key, key === "restWeekdays" ? restWeekdayValues(fields["policy.restWeekdays"]) : key in choices ? policyChoice(key as keyof typeof choices, fields[`policy.${key}`]) : fields[`policy.${key}`] ?? value]));
+    if (action === "policy.create" || updatingPolicy) body.settings = Object.fromEntries(Object.entries(defaultSettings).map(([key, value]) => [key, key === "restWeekdays" ? restWeekdayValues(fields["policy.restWeekdays"]) : key === "weeklyHolidayWeekdays" ? weeklyHolidayValues(fields["policy.weeklyHolidayWeekdays"]) : key in choices ? policyChoice(key as keyof typeof choices, fields[`policy.${key}`]) : fields[`policy.${key}`] ?? value]));
     if (action === "employee.status") body.active = fields.active === "true";
     if (action === "workplace.save") body.networks = (fields.networks ?? "").split(/\s+/).filter(Boolean);
     try {
@@ -128,10 +135,11 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
       {action === "workplace.save" && <>{input("name", "근무지명", "text", true)}<LocationPicker key={fields.id ?? "new"} latitude={fields.latitude ?? ""} longitude={fields.longitude ?? ""} disabled={busy} onChange={(latitude, longitude) => setFields(f => ({ ...f, latitude, longitude }))} /><label>허용 CIDR (한 줄에 하나)<textarea value={fields.networks ?? ""} onChange={e => set("networks", e.target.value)} /></label><p>GPS 반경 100m 고정. 저장 이후 요청에 적용하며 과거 검증 증거는 보존합니다. CIDR을 비우면 PC 출퇴근이 허용되지 않습니다.</p></>}
       {(action === "policy.create" || updatingPolicy) && <>{updatingPolicy ? <p>{fields.name} v{fields.version} · 적용 시작일 {fields.effectiveFrom}</p> : <>{input("name", "정책명", "text", true)}<label>기존 정책에서 새 버전 생성<select value="" onChange={e => { const policy = policies.filter(p => p.name === e.target.value).sort((a, b) => b.version - a.version)[0]; setFields(f => ({ ...f, name: e.target.value, ...policyFields(policy) })); }}><option value="">기존 정책 선택</option>{[...new Set(policies.map(p => p.name))].map(name => <option key={name}>{name}</option>)}</select></label><p>등록한 설정을 적용 시작일부터 사용합니다. 기본값은 실근로 480분 · 휴게 60분 · 반차 240분 · 배율 1.0/1.5/2.0입니다. </p></>}
       {policyFieldGroups.map(group => <fieldset key={group.title} className="ws-policy-group"><legend>{group.title}</legend><div className="ws-config-fields">
-      {group.base.map(key => { const definition = basePolicyFields[key]; return <label key={key}>{definition.label}<input name={key} type={definition.type} required min={definition.type === "number" ? 0 : undefined} max={definition.type === "number" ? 1440 : undefined} value={fields[key] ?? definition.default} onChange={e => set(key, e.target.value)} /></label>; })}
+      {group.base.map(key => { const definition = basePolicyFields[key]; if (isHourUnit(key)) return <label key={key}>{hourUnitLabels[key]}<HourInput name={key} minutes={fields[key] ?? definition.default} max={24} required onChange={v => set(key, v)} /></label>; return <label key={key}>{definition.label}<input name={key} type={definition.type} required min={definition.type === "number" ? 0 : undefined} max={definition.type === "number" ? 1440 : undefined} value={fields[key] ?? definition.default} onChange={e => set(key, e.target.value)} /></label>; })}
       {group.choices.map(key => { const definition = choices[key]; return <label key={key}>{definition.label}<select aria-label={definition.label} name={`policy.${key}`} value={policyChoice(key, fields[`policy.${key}`])} onChange={e => set(`policy.${key}`, e.target.value)}>{Object.entries(definition.options).filter(([value]) => value !== "UNDECIDED").map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>; })}
-      {group.numbers.map(key => { const definition = numberSettings[key]; return <label key={key}>{definition.label}<input type="number" min={definition.min} max={definition.max} step="1" name={`policy.${key}`} value={fields[`policy.${key}`] ?? ""} onChange={e => set(`policy.${key}`, e.target.value)} /></label>; })}
-      {group.title === "휴일" && <fieldset className="ws-config-choices"><legend>휴무 요일</legend><div className="ws-config-choice-list">{weekdayLabels.map((label, day) => { const days = restWeekdayValues(fields["policy.restWeekdays"]); return <label key={day}><input type="checkbox" checked={days.includes(day)} onChange={e => set("policy.restWeekdays", (e.target.checked ? [...days, day] : days.filter(d => d !== day)).sort((a, b) => a - b).join(","))} />{label}</label>; })}</div><p>공통 캘린더에 등록된 휴일 외에, 선택한 요일을 이 정책의 휴무일로 봅니다. 휴무일은 의무 근로시간 0분이며 휴일 가산율을 자동 확정하지 않습니다.</p></fieldset>}
+      {group.numbers.map(key => { const definition = numberSettings[key]; if (isHourUnit(key)) return <label key={key}>{hourUnitLabels[key]}<HourInput name={`policy.${key}`} minutes={fields[`policy.${key}`] ?? ""} max={definition.max / 60} min={definition.min / 60} onChange={v => set(`policy.${key}`, v)} /></label>; return <label key={key}>{definition.label}<input type="number" min={definition.min} max={definition.max} step="1" name={`policy.${key}`} value={fields[`policy.${key}`] ?? ""} onChange={e => set(`policy.${key}`, e.target.value)} /></label>; })}
+      {group.title === "휴일" && <fieldset className="ws-config-choices"><legend>휴무 요일</legend><div className="ws-config-choice-list">{weekdayLabels.map((label, day) => { const days = restWeekdayValues(fields["policy.restWeekdays"]); return <label key={day}><input type="checkbox" checked={days.includes(day)} onChange={e => set("policy.restWeekdays", (e.target.checked ? [...days, day] : days.filter(d => d !== day)).sort((a, b) => a - b).join(","))} />{label}</label>; })}</div><p>공통 캘린더에 등록된 휴일 외에, 선택한 요일을 이 정책의 휴무일로 봅니다. 휴무일은 의무 근로시간 0분이며, 휴무일이라는 이유만으로 휴일 가산이 붙지는 않습니다.</p></fieldset>}
+      {group.title === "휴일" && <fieldset className="ws-config-choices"><legend>정기 주휴 요일</legend><div className="ws-config-choice-list">{weekdayLabels.map((label, day) => { const days = weeklyHolidayValues(fields["policy.weeklyHolidayWeekdays"]); return <label key={day}><input type="checkbox" checked={days.includes(day)} onChange={e => set("policy.weeklyHolidayWeekdays", (e.target.checked ? [...days, day] : days.filter(d => d !== day)).sort((a, b) => a - b).join(","))} />{label}</label>; })}</div><p>선택한 요일은 법정 유급휴일로 보며, 이 요일에 근무하면 주 40시간 충족 여부와 관계없이 휴일근로로 가산합니다. 회사 규정(문서 §4.3)의 기본값은 일요일입니다.</p></fieldset>}
       {group.decimals.map(key => <label key={key}>{decimalSettings[key]}<input type="text" inputMode="decimal" name={`policy.${key}`} value={fields[`policy.${key}`] ?? ""} onChange={e => set(`policy.${key}`, e.target.value)} /></label>)}
       </div></fieldset>)}
       {updatingPolicy && retro && <>{input("reason", "수정 사유", "text", true)}<p>새 버전에 수정한 설정을 저장하고 해당 기간의 근태를 재계산합니다. 확정 정산은 보존됩니다.</p></>}
@@ -179,6 +187,6 @@ function targetFields(data: Configuration, action: Action, id: string): Fields {
     return values;
 }
 
-function policyFields(policy?: Configuration["policies"][number]): Fields {
-  return { ...Object.fromEntries(Object.entries(basePolicyFields).map(([key, definition]) => [key, String(policy?.[key as keyof typeof basePolicyFields] ?? definition.default)])), ...Object.fromEntries(Object.entries({ ...defaultSettings, halfDayBreakMinutes: policy?.halfDayBreakMinutes ?? null, holidayMultiplier: policy?.holidayMultiplier ?? null, ...policy?.settings }).map(([key, value]) => [`policy.${key}`, value === null ? "" : String(value)])) };
+export function policyFields(policy?: Configuration["policies"][number]): Fields {
+  return { ...Object.fromEntries(Object.entries(basePolicyFields).map(([key, definition]) => [key, String(policy?.[key as keyof typeof basePolicyFields] ?? definition.default)])), ...Object.fromEntries(Object.entries({ ...defaultSettings, ...(policy ? {} : workPolicyDefaults), halfDayBreakMinutes: policy?.halfDayBreakMinutes ?? null, holidayMultiplier: policy?.holidayMultiplier ?? null, ...policy?.settings }).map(([key, value]) => [`policy.${key}`, value === null ? "" : String(value)])) };
 }

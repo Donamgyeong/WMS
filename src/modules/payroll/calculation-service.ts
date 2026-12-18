@@ -104,7 +104,7 @@ export async function evaluatePayroll(tx: Parameters<Parameters<Db["transaction"
   // 새 지문(기본급·일할 근거)으로 구 엔진 계산이 재사용되지 않게 한다.
   const basis = { engineVersion: PAYROLL_ENGINE_VERSION, settlementWarningPolicyVersion: 1, employeeId, from, to, settings, contracts, assignments, sources: sourceSnapshots, proration };
   const fingerprint = createHash("sha256").update(JSON.stringify(basis)).digest("hex");
-  const result = calculatePayroll({ segments, settings, includedMinutes: contract?.includedOvertimeMinutes ?? 960, baseSalary: contract?.baseSalary ?? null, overtimeRate: contract?.overtimeHourlyRate ?? null, proration, unresolvedReasons: [...reasons], warnings });
+  const result = calculatePayroll({ segments, settings, includedMinutes: contract?.includedOvertimeMinutes ?? 960, baseSalary: contract?.baseSalary ?? null, overtimeRate: contract?.overtimeHourlyRate ?? null, standardHours: contract?.monthlyStandardHours ?? null, proration, unresolvedReasons: [...reasons], warnings });
   return { basis, fingerprint, result, contract };
 }
 export async function runPayroll(db: Db, actor: Principal, employeeId: string, month: unknown) {

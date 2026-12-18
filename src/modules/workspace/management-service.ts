@@ -13,7 +13,7 @@ import { getWorktime } from "@/modules/worktime/service";
 import { midnight, dayAfter } from "@/modules/worktime/engine";
 import { duration, dateTime } from "@/modules/dashboard/domain";
 import { adminRoutes, teamRoutes } from "./routes";
-import { settlementListTitle, summarizeRestWeekdays } from "./management-ui";
+import { calculationStatus, settlementListTitle, summarizeRestWeekdays } from "./management-ui";
 import { ManagementError } from "./management-domain";
 import type { ManagementData, ManagementQuery, ManagementSection, ManagementRow } from "./management-types";
 import { canCorrectDirectly, directCorrectionPolicy } from "@/modules/attendance/direct-correction-policy";
@@ -64,7 +64,7 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
       for (const session of report.sessions.filter(r => !query.workDate || r.workDate === query.workDate)) {
         const c = session.calculation;
         const extra = { employeeId: person.id, workDate: session.workDate, actualMinutes: c.actualWorkMinutes, provisional: c.provisional };
-        records.push(row(session.id, [names.get(person.id), session.workDate, minutes(c.actualWorkMinutes), minutes(c.breakMinutes), c.state, c.provisional ? "잠정" : "종료", `v${session.calculationVersion}`, c.unresolvedReasons.join(", ") || "—"], extra));
+        records.push(row(session.id, [names.get(person.id), session.workDate, minutes(c.actualWorkMinutes), minutes(c.breakMinutes), c.state, calculationStatus(c), `v${session.calculationVersion}`, c.unresolvedReasons.join(", ") || "—"], extra));
         c.segments.forEach((segment, i) => segments.push(row(`${session.id}-${i}`, [names.get(person.id), session.workDate, at(segment.startedAt), at(segment.endedAt), minutes(segment.durationMinutes), value(segment.isOvertime), value(segment.isNight), value(segment.isHolidayWork), segment.unresolvedReasons.join(", ") || "—"], extra)));
       }
       const provisionalIds = new Set(report.sessions.filter(session => session.calculation.provisional).map(session => session.id));

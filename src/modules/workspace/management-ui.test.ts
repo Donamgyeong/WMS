@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { configurationActions, detailSections, displayValue, isTechnicalCell, matchesList, monthRange, recordQuery, shiftMonth } from "./management-ui";
+import { configurationActions, detailSections, displayValue, isTechnicalCell, matchesList, monthRange, nextDate, previousDate, calculationStatus, recordQuery, shiftMonth } from "./management-ui";
 import { policyFieldGroups } from "@/modules/admin-management/policy-field-groups";
 import { basePolicyFields, choices, numberSettings, decimalSettings } from "@/modules/policy/settings";
 
@@ -62,4 +62,19 @@ it("휴일 페이지 월 이동은 연도를 넘기고 해당 월 전체를 조�
   expect(shiftMonth("2026-12", 1)).toBe("2027-01");
   expect(shiftMonth("2027-01", -1)).toBe("2026-12");
   expect(monthRange(shiftMonth("2026-11", 1))).toEqual({ from: "2026-12-01", to: "2027-01-01" });
+});
+
+describe("계산 상태와 종료일 포함 변환", () => {
+  it("근무 종료와 계산 확정을 구분한다", () => {
+    expect(calculationStatus({ provisional: true, unresolvedReasons: [] })).toBe("잠정 집계");
+    expect(calculationStatus({ provisional: false, unresolvedReasons: ["NIGHT_END_UNDECIDED"] })).toBe("미확정");
+    expect(calculationStatus({ provisional: false, unresolvedReasons: [] })).toBe("계산 완료");
+  });
+  it("화면 종료일(포함)과 API 종료일(제외)을 월말·연말에도 서로 변환한다", () => {
+    expect(nextDate("2026-12-31")).toBe("2027-01-01");
+    expect(previousDate("2027-01-01")).toBe("2026-12-31");
+    expect(nextDate("2026-11-30")).toBe("2026-12-01");
+    expect(previousDate("2026-12-01")).toBe("2026-11-30");
+    expect(previousDate(nextDate("2028-02-29"))).toBe("2028-02-29");
+  });
 });

@@ -20,3 +20,26 @@ it("휴무 요일은 생략하면 토·일이고 지정하면 정렬·중복 제
   expect(parseSettings({ restWeekdays: [] }).restWeekdays).toEqual([]);
 });
 it.each<unknown>([[0, 1, 2, 3, 4, 5, 6], [7], [-1], [1.5], "0,6"])("잘못된 휴무 요일을 거부한다 %j", v => expect(() => parseSettings({ restWeekdays: v })).toThrow());
+
+it("근로 정책 문서 기본값은 신규 정책 입력값이며 저장된 정책의 생략 기본값을 바꾸지 않는다", async () => {
+  const { workPolicyDefaults } = await import("./settings");
+  expect(workPolicyDefaults).toMatchObject({ nightEndHour: 6, nonOvertimeNight: "ADD_PREMIUM", nightPremium: "0.5", holidayPremium: "0.5", allocation: "CHRONOLOGICAL", holidayInclusion: "EXCLUDE", overtimeApproval: "NOT_REQUIRED" });
+  expect(() => parseSettings(workPolicyDefaults)).not.toThrow();
+  const old = parseSettings({});
+  expect(old.nightEndHour).toBeNull(); expect(old.holidayPremium).toBeNull(); expect(old.holidayInclusion).toBe("UNDECIDED"); expect(old.overtimeApproval).toBe("UNDECIDED");
+});
+
+it("정기 주휴 요일은 생략하면 일요일이고 지정하면 정렬·중복 제거하며 잘못된 값은 거부한다", () => {
+  expect(parseSettings({}).weeklyHolidayWeekdays).toEqual([0]);
+  expect(parseSettings({ weeklyHolidayWeekdays: [] }).weeklyHolidayWeekdays).toEqual([]);
+  expect(parseSettings({ restWeekdays: [0, 3, 6], weeklyHolidayWeekdays: [3, 0, 3] }).weeklyHolidayWeekdays).toEqual([0, 3]);
+  for (const v of [[7], [-1], [1.5], "0"]) expect(() => parseSettings({ weeklyHolidayWeekdays: v })).toThrow();
+});
+
+it("주휴 요일은 휴무 요일 안에서만 지정하며 생략 기본값(일요일)은 휴무 요일일 때만 적용한다", () => {
+  expect(parseSettings({ restWeekdays: [6] }).weeklyHolidayWeekdays).toEqual([]);
+  expect(parseSettings({ restWeekdays: [0, 6] }).weeklyHolidayWeekdays).toEqual([0]);
+  expect(() => parseSettings({ restWeekdays: [6], weeklyHolidayWeekdays: [0] })).toThrow();
+  expect(() => parseSettings({ weeklyHolidayWeekdays: [3] })).toThrow();
+  expect(parseSettings({ restWeekdays: [0, 6], weeklyHolidayWeekdays: [6] }).weeklyHolidayWeekdays).toEqual([6]);
+});

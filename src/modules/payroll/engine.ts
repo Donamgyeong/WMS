@@ -5,7 +5,9 @@ import * as m from "./money";
  * 기본급에는 계약 포함 연장시간이 들어 있고, 초과 연장분만 계약 연장 시급(1.5배 포함 최종 단가)으로 추가 지급한다.
  * 야간 연장은 통상시급(연장 시급 ÷ 일반 연장 배율)에 야간 연장 추가 가산 배율을 곱한 금액을 더한다.
  */
-export const PAYROLL_ENGINE_VERSION = "payroll-v3-base-salary";
+export const PAYROLL_ENGINE_VERSION = "payroll-v4-work-policy";
+/** 문서 §3·§4.1: 연장 근로는 기본 시급의 150%이며 고정 연장근로수당도 같은 배율로 환산한다. */
+export const OVERTIME_RATIO = "1.5";
 export type WageSegment = {
   sourceSessionId: string; startedAt: Date; endedAt: Date;
   isOvertime: boolean | null; isNight: boolean | null; isHolidayWork: boolean | null;
@@ -28,9 +30,16 @@ export type Proration = { monthDays: number; coveredDays: number; unpaidLeaveDat
 export type WageInput = {
   segments: WageSegment[]; settings: PolicySettings; includedMinutes: number;
   baseSalary: string | null; overtimeRate: string | null; proration: Proration | null;
+  /**
+   * 월 통상임금 산정 기준시간(소정근로·주휴 등 유급시간, 시간). 있으면 문서 §3에 따라
+   * 기본 시급 = 월 고정급여 ÷ (기준시간 + 고정 연장시간 × 1.5), 연장 시급 = 기본 시급 × 1.5로 파생하고 overtimeRate는 쓰지 않는다.
+   * 없으면 종전처럼 계약 연장 시급(overtimeRate)을 사용한다.
+   */
+  standardHours?: string | null;
   unresolvedReasons: string[];
   warnings?: { code: "BREAK_REQUIREMENT_UNMET" | "WORK_REQUIREMENT_UNMET"; workDate: string; actualMinutes: number; requiredMinutes: number }[];
 };
+const exactOf = (r: m.Rational) => ({ ...m.exact(r), approx: Number(r.n * BigInt(10000) / r.d) / 10000 });
 export function prorationFor(monthDays: number, coveredDays: number, unpaidLeaveDates: string[], absentDates: string[], weekly?: WeeklyBasis): Proration {
   const deducted = new Set([...unpaidLeaveDates, ...absentDates]).size;
   return { monthDays, coveredDays, unpaidLeaveDates, absentDates, payableDays: Math.max(0, coveredDays - deducted), ...(weekly ? { weekly } : {}) };
@@ -44,7 +53,14 @@ export function calculatePayroll(input: WageInput) {
   if (!Number.isInteger(input.includedMinutes) || input.includedMinutes < 0) throw new Error("Invalid included minutes");
   const minutes = (ms: number) => String(ms / 60000);
   const zero = m.ratio(BigInt(0));
-  const rate = input.overtimeRate === null ? null : m.decimal(input.overtimeRate);
+  const ot = m.decimal(OVERTIME_RATIO);
+  const salary = input.baseSalary === null ? null : m.decimal(input.baseSalary);
+  // 기본 시급(통상시급) 파생: 월 고정급여 ÷ (기준시간 + 고정 연장시간 × 1.5). 분수로 정확히 유지한다.
+  const derivedBase = input.standardHours != null && salary !== null ? m.div(salary, m.add(m.decimal(input.standardHours), m.mul(m.ratio(BigInt(input.includedMinutes), BigInt(60)), ot))) : null;
+  if (input.standardHours != null && derivedBase === null) reasons.add("BASE_SALARY_MISSING");
+  const rate = input.standardHours != null ? (derivedBase ? m.mul(derivedBase, ot) : null) : input.overtimeRate === null ? null : m.decimal(input.overtimeRate);
+  // 표시·저장용 단가 문자열. 나누어떨어지지 않으면 소수 4자리 버림(금액 계산은 항상 정확 분수를 쓴다).
+  const rateText = rate ? (m.terminating(rate) ?? (() => { const scaled = rate.n * BigInt(10000) / rate.d; const text = String(scaled).padStart(5, "0"); return `${text.slice(0, -4)}.${text.slice(-4)}`; })()) : null;
   let actualMs = 0, overtimeMs = 0, nightMs = 0, eligibleMs = 0;
   let overtimeKnown = true, nightKnown = true;
   const lines = segments.map((s, i) => {
@@ -61,7 +77,7 @@ export function calculatePayroll(input: WageInput) {
     // 휴일 연장은 정책이 ‘포괄 포함’일 때만 기본급 포함 연장시간을 사용한다.
     const eligible = s.isOvertime === true && (s.isHolidayWork === false || s.isHolidayWork === true && settings.holidayInclusion === "INCLUDE");
     if (eligible) eligibleMs += ms;
-    return { ...s, durationMinutes: minutes(ms), hourlyRate: s.isOvertime ? input.overtimeRate : null, multiplier: null as string | null, grossAmount: null as string | null, exactAmount: null as { numerator: string; denominator: string } | null, includedMinutes: null as string | null, payableMinutes: null as string | null, additionalAmount: null as string | null, ms, eligible, amount: null as m.Rational | null, payableAmount: null as m.Rational | null };
+    return { ...s, durationMinutes: minutes(ms), hourlyRate: s.isOvertime ? rateText : null, multiplier: null as string | null, grossAmount: null as string | null, exactAmount: null as { numerator: string; denominator: string } | null, includedMinutes: null as string | null, payableMinutes: null as string | null, additionalAmount: null as string | null, ms, eligible, amount: null as m.Rational | null, payableAmount: null as m.Rational | null };
   });
   const inclusionKnown = overtimeKnown && !lines.some(l => l.isOvertime && (l.isHolidayWork === null || l.isHolidayWork && settings.holidayInclusion === "UNDECIDED"));
   const includedMs = Math.min(eligibleMs, input.includedMinutes * 60000);
@@ -69,10 +85,7 @@ export function calculatePayroll(input: WageInput) {
   const nightUnit = (line: (typeof lines)[number]) => rate && settings.nightOvertimeAddition !== null && m.decimal(line.overtimeMultiplier).n > BigInt(0) ? m.mul(m.div(rate, m.decimal(line.overtimeMultiplier)), m.decimal(settings.nightOvertimeAddition)) : null;
   // 휴일 가산 단가: 통상시급 환산(연장 시급 ÷ 연장 배율) × 휴일 가산 비율. 야간 가산과 독립이라 함께 적용된다.
   const holidayUnit = (line: (typeof lines)[number]) => rate && settings.holidayPremium !== null && m.decimal(line.overtimeMultiplier).n > BigInt(0) ? m.mul(m.div(rate, m.decimal(line.overtimeMultiplier)), m.decimal(settings.holidayPremium)) : null;
-  // 포함 시간이 모자라지 않거나 한 종류의 연장만 있으면 배정 순서는 금액에 영향이 없다.
-  const eligibleLines = lines.filter(l => l.eligible);
-  const orderMatters = eligibleLines.some(l => l.isNight) && eligibleLines.some(l => !l.isNight) && eligibleMs > includedMs;
-  if (settings.allocation === "UNDECIDED" && orderMatters) reasons.add("ALLOCATION_UNDECIDED");
+  // 포함 시간 안에서도 야간·휴일 가산을 별도 지급하므로 일반·야간 연장의 배정 순서는 총액에 영향이 없다(문서 §5.3). ALLOCATION_UNDECIDED 보류를 쓰지 않는다.
   if (settings.rounding === "UNDECIDED") reasons.add("ROUNDING_UNDECIDED");
   if (settings.monthAttribution === "UNDECIDED") reasons.add("MONTH_ATTRIBUTION_UNDECIDED");
   const ordered = [...lines].sort((a, b) => {
@@ -121,7 +134,8 @@ export function calculatePayroll(input: WageInput) {
     const nu = night ? nightUnit(line) : zero, hu = holiday ? holidayUnit(line) : zero;
     if (!rate || (night && !nu) || (holiday && !hu)) {
       line.additionalAmount = null;
-      if (payableMs > 0) {
+      // 포함 시간 안의 야간·휴일 가산도 별도 지급 대상이므로 단가가 없으면 보류한다.
+      if (payableMs > 0 || included > 0 && (night || holiday)) {
         additionalKnown = false;
         if (!rate) reasons.add("OVERTIME_RATE_MISSING");
         else if (night && !nu) reasons.add("NIGHT_OVERTIME_ADDITION_UNDECIDED");
@@ -132,12 +146,13 @@ export function calculatePayroll(input: WageInput) {
     const perHour = m.add(m.add(rate, nu ?? zero), hu ?? zero);
     line.amount = m.mul(perHour, m.ratio(BigInt(line.ms), BigInt(3_600_000)));
     line.grossAmount = m.terminating(line.amount); line.exactAmount = m.exact(line.amount);
-    line.payableAmount = m.mul(perHour, m.ratio(BigInt(payableMs), BigInt(3_600_000)));
+    // 포함 연장시간(기본급에 포함된 1.5배분) 안에서도 야간·휴일 가산은 별도로 지급한다(문서 §5.3).
+    line.payableAmount = m.add(m.mul(perHour, m.ratio(BigInt(payableMs), BigInt(3_600_000))), m.mul(m.add(nu ?? zero, hu ?? zero), m.ratio(BigInt(included), BigInt(3_600_000))));
     line.additionalAmount = m.terminating(line.payableAmount);
     additional = m.add(additional, line.payableAmount);
   }
   // 기본급: 계약 월 기본급을 재직·계약 유효 일수에서 무급휴가·결근을 뺀 일수만큼 일할한다.
-  const base = input.baseSalary === null ? null : m.decimal(input.baseSalary);
+  const base = salary;
   if (base === null) reasons.add("BASE_SALARY_MISSING");
   let prorated: m.Rational | null = null;
   if (base !== null && input.proration) {
@@ -164,8 +179,10 @@ export function calculatePayroll(input: WageInput) {
     includedOvertimeMinutes: inclusionKnown ? minutes(includedMs) : null,
     // 저장 시 NUMERIC 배정 합계 제약이 정확히 성립하도록 직렬화된 분 값끼리 뺀다.
     payableOvertimeMinutes: inclusionKnown ? m.terminating(m.sub(m.decimal(minutes(overtimeMs)), m.decimal(minutes(includedMs)))) : null,
+    // 문서 §3: 기본 시급은 법정 최저임금을 충족해야 한다. 최저시급 정책이 없으면 검증하지 않고(null) 충족으로 취급하지 않는다.
+    minimumWage: derivedBase && settings.minimumHourlyWage ? { minimumHourlyWage: settings.minimumHourlyWage, met: derivedBase.n * m.decimal(settings.minimumHourlyWage).d >= m.decimal(settings.minimumHourlyWage).n * derivedBase.d } : null,
     regularPay, additionalOvertimePay, totalCalculatedPay,
-    baseSalary: input.baseSalary, overtimeRate: input.overtimeRate, proration: input.proration,
+    baseSalary: input.baseSalary, overtimeRate: rateText, standardHours: input.standardHours ?? null, derivedBaseHourlyRate: derivedBase ? exactOf(derivedBase) : null, proration: input.proration,
     // 구 계산과의 저장 호환을 위해 고정수당 항목은 항상 0이다(기본급에 포함).
     fixedAllowance: "0",
     unresolvedReasons, warnings,

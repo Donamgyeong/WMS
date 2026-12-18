@@ -35,7 +35,7 @@ export async function recalculateInTransaction(tx: Tx, employeeId: string, range
       const input = await loadInput(tx, source, source.clockOutAt ?? new Date());
       if ((!source.clockOutAt && !input.evidence.approvedRequests.length) || input.events.at(-1)?.eventType !== "CLOCK_OUT") throw new WorktimeError(409, "열린 세션은 조회 시 잠정 계산하며 저장 재계산할 수 없습니다.");
       const calculation = evaluate(input, range.nightEndHour);
-      const basis = { sourceSessionId: source.id, eventIds: input.events.map(e => e.id), engineVersion: calculation.engineVersion, events: input.events, days: input.days, evidence: input.evidence, asOf: input.asOf, nightEndHour: range.nightEndHour ?? null };
+      const basis = { sourceSessionId: source.id, eventIds: input.events.map(e => e.id), engineVersion: calculation.engineVersion, events: input.events, days: input.days, evidence: input.evidence, asOf: input.asOf, nightEndHour: range.nightEndHour ?? null, weekPriorRegularMinutes: input.weekPriorRegularMinutes ?? null, weeklyLimitMinutes: input.weeklyLimitMinutes ?? null };
       const fingerprint = createHash("sha256").update(JSON.stringify(basis)).digest("hex");
       const [previous] = await tx.select().from(workSessions).where(and(eq(workSessions.employeeId, employeeId), eq(workSessions.workDate, source.workDate))).orderBy(desc(workSessions.calculationVersion)).limit(1);
       const snapshot = previous?.inputSnapshot as { fingerprint?: string; calculation?: Calculation };
@@ -60,11 +60,11 @@ export async function getWorktime(principal: Principal, employeeId: string, rang
     const selected: AggregateSession[] = [];
     for (const source of sources) {
       const [latest] = await tx.select().from(workSessions).where(and(eq(workSessions.employeeId, employeeId), eq(workSessions.workDate, source.workDate))).orderBy(desc(workSessions.calculationVersion)).limit(1);
-      const snapshot = latest?.inputSnapshot as { calculation?: Calculation; nightEndHour?: number | null; events?: { id: string; eventType: string; occurredAt: string; source: string }[]; evidence?: { approvedRequests?: { id: string }[] } };
+      const snapshot = latest?.inputSnapshot as { calculation?: Calculation; nightEndHour?: number | null; weekPriorRegularMinutes?: number | null; weeklyLimitMinutes?: number | null; events?: { id: string; eventType: string; occurredAt: string; source: string }[]; evidence?: { approvedRequests?: { id: string }[] } };
       const currentInput = await loadInput(tx, source, now);
       const matchingCorrections = JSON.stringify(snapshot.evidence?.approvedRequests?.map(r => r.id) ?? []) === JSON.stringify(currentInput.evidence.approvedRequests.map(r => r.id));
       const matchingEvents = !currentInput.evidence.approvedRequests.length || JSON.stringify(snapshot.events?.map(e => [e.id, e.eventType, new Date(e.occurredAt).toISOString(), e.source])) === JSON.stringify(currentInput.events.map(e => [e.id, e.eventType, e.occurredAt.toISOString(), e.source]));
-      const useStored = Boolean(matchingCorrections && matchingEvents && latest?.clockOutAt && snapshot?.calculation && (snapshot.nightEndHour ?? undefined) === range.nightEndHour);
+      const useStored = Boolean(matchingCorrections && matchingEvents && latest?.clockOutAt && snapshot?.calculation && (snapshot.nightEndHour ?? undefined) === range.nightEndHour && (snapshot.weekPriorRegularMinutes ?? null) === (currentInput.weekPriorRegularMinutes ?? null) && (snapshot.weeklyLimitMinutes ?? null) === (currentInput.weeklyLimitMinutes ?? null));
       const calculation = useStored ? restore(snapshot.calculation!) : evaluate(currentInput, range.nightEndHour);
       selected.push({ id: useStored ? latest.id : source.id, workDate: source.workDate, calculationVersion: useStored ? latest.calculationVersion : 1, calculation });
     }

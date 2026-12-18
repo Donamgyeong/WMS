@@ -35,6 +35,7 @@ const labels: Record<string, string> = {
   CALENDAR_TIMEZONE_UNSUPPORTED: "근무 캘린더의 시간대를 확인하세요.",
   WEEKLY_REQUIRED_PENDING: "아직 끝나지 않은 주가 있어 주 의무 근로시간 부족 공제를 확정할 수 없습니다.",
   WEEK_START_UNDECIDED: "주 의무 근로시간을 적용하려면 주 시작일 정책이 필요합니다.",
+  WEEKLY_OVERTIME_BASIS_UNAVAILABLE: "주 40시간 초과 연장을 판정하려면 정책의 주 시작일이 필요하고, 같은 주 앞선 근무 기록을 계산할 수 있어야 합니다.",
   NO_WORK_RECORDS: "정산 범위에 근로 기록이 없습니다.",
   OPEN_SESSION: "미종료 근무 기록을 확인하세요.",
   OPEN_BREAK: "휴게 종료 기록을 확인하세요.",

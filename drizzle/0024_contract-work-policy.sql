@@ -1,0 +1,3 @@
+ALTER TABLE "payroll"."compensation_contracts" ADD COLUMN "monthly_standard_hours" numeric;--> statement-breakpoint
+ALTER TABLE "payroll"."compensation_contracts" ADD COLUMN "weekly_scheduled_minutes" integer;--> statement-breakpoint
+ALTER TABLE "payroll"."compensation_contracts" ADD CONSTRAINT "contract_work_values" CHECK (("payroll"."compensation_contracts"."monthly_standard_hours" IS NULL OR "payroll"."compensation_contracts"."monthly_standard_hours">0) AND ("payroll"."compensation_contracts"."weekly_scheduled_minutes" IS NULL OR "payroll"."compensation_contracts"."weekly_scheduled_minutes" BETWEEN 1 AND 2400));

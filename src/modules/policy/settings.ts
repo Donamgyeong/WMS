@@ -28,17 +28,33 @@ export const decimalSettings = {
   holidayMultiplier: "휴일 배율 (기본 1 포함, 빈칸 미정)",
   nightPremium: "비연장 야간 가산 배율 (빈칸 미정)",
   holidayPremium: "휴일근로 가산 비율 (예: 0.5 = 통상시급의 50% 추가, 0은 가산 없음, 빈칸 미정)",
+  minimumHourlyWage: "법정 최저시급 (원, 기본 시급 검증용, 빈칸 미정)",
   nightOvertimeAddition: "야간 연장 추가 가산 배율 (기본 0.5, 22시 이후 연장분에 통상시급 기준 추가, 빈칸 미정)",
 } as const;
 /** 값이 생략된 소수 설정의 기본값. 빈 문자열·null을 명시하면 미정이다. */
 const decimalDefaults: Partial<Record<keyof typeof decimalSettings, string>> = { nightOvertimeAddition: "0.5" };
-export type PolicySettings = { [K in keyof typeof choices]: keyof (typeof choices)[K]["options"] } & { [K in keyof typeof numberSettings]: number | null } & { [K in keyof typeof decimalSettings]: string | null } & { restWeekdays: number[] };
+export type PolicySettings = { [K in keyof typeof choices]: keyof (typeof choices)[K]["options"] } & { [K in keyof typeof numberSettings]: number | null } & { [K in keyof typeof decimalSettings]: string | null } & { restWeekdays: number[]; weeklyHolidayWeekdays: number[] };
 /** 휴무 요일(0=일요일~6=토요일). 기존 정책에는 값이 없으므로 종전 규칙인 토·일을 기본으로 한다. */
 export const DEFAULT_REST_WEEKDAYS: readonly number[] = [0, 6];
+/** 정기 주휴 요일(0=일요일). 근로 정책 문서 §4.3: 정기 주휴일은 일요일이며 법정 유급휴일이라 근무하면 휴일근로다. 생략하면 일요일, 빈 배열은 주휴일 없음이다. 토요일은 지정하지 않는 한 휴무일일 뿐 휴일근로가 아니다. */
+export const DEFAULT_WEEKLY_HOLIDAY_WEEKDAYS: readonly number[] = [0];
 export const weekdayLabels = ["일", "월", "화", "수", "목", "금", "토"] as const;
 /** 값이 생략된 숫자 설정의 기본값. 빈 문자열·null을 명시하면 미정이다. */
 const numberDefaults: Partial<Record<keyof typeof numberSettings, number>> = { quarterDayBreakMinutes: 30 };
-export const defaultSettings = { ...Object.fromEntries([...Object.keys(choices).map(k => [k, "UNDECIDED"]), ...Object.keys(numberSettings).map(k => [k, numberDefaults[k as keyof typeof numberSettings] ?? null]), ...Object.keys(decimalSettings).map(k => [k, decimalDefaults[k as keyof typeof decimalSettings] ?? null])]), restWeekdays: [...DEFAULT_REST_WEEKDAYS] } as PolicySettings;
+export const defaultSettings = { ...Object.fromEntries([...Object.keys(choices).map(k => [k, "UNDECIDED"]), ...Object.keys(numberSettings).map(k => [k, numberDefaults[k as keyof typeof numberSettings] ?? null]), ...Object.keys(decimalSettings).map(k => [k, decimalDefaults[k as keyof typeof decimalSettings] ?? null])]), restWeekdays: [...DEFAULT_REST_WEEKDAYS], weeklyHolidayWeekdays: [...DEFAULT_WEEKLY_HOLIDAY_WEEKDAYS] } as PolicySettings;
+/**
+ * 근로 정책 문서(docs/work-policy.md)가 확정한 신규 정책 입력 기본값. 문서 §4.2·§4.4·§5.3·§7 기준.
+ * parseSettings의 생략 기본값(defaultSettings)과 분리한다: 이미 저장된 정책의 의미는 바꾸지 않고, 새 정책·새 버전 등록 화면의 초기값으로만 쓴다.
+ */
+/**
+ * holidayPremium 0.5는 통상시급의 추가 가산분이다. 휴일 8시간 이내는 1.0+0.5=1.5배이고, 8시간 초과분은 연장 시급(1.5배)에 같은 가산을 더해 2.0배가 되어 §4.4와 일치한다.
+ * overtimeApproval·allocation은 사용자가 문서 기준(§5.3·§7)으로 확정했다(2026-12-18).
+ */
+export const workPolicyDefaults: Partial<PolicySettings> = {
+  nightEndHour: 6, nonOvertimeNight: "ADD_PREMIUM", nightPremium: "0.5", nightOvertimeAddition: "0.5", holidayPremium: "0.5",
+  // 주 시작일은 문서가 직접 정하지 않았다. 정기 주휴일이 일요일(§4.3)이므로 월요일 시작을 신규 정책의 입력 기본값으로 둔다(확인 필요).
+  weekStartsOn: 1, weeklyHolidayWeekdays: [0], allocation: "CHRONOLOGICAL", holidayInclusion: "EXCLUDE", overtimeApproval: "NOT_REQUIRED",
+};
 export class PolicySettingsError extends Error {}
 export function parseSettings(input: unknown): PolicySettings {
   if (input === undefined) return { ...defaultSettings };
@@ -51,6 +67,13 @@ export function parseSettings(input: unknown): PolicySettings {
   const rest = raw.restWeekdays ?? [...DEFAULT_REST_WEEKDAYS];
   if (!Array.isArray(rest) || rest.length > 6 || rest.some(d => !Number.isInteger(d) || d < 0 || d > 6)) throw new PolicySettingsError("휴무 요일을 확인하세요. 모든 요일을 휴무로 지정할 수 없습니다.");
   result.restWeekdays = [...new Set(rest as number[])].sort((a, b) => a - b);
+  // 생략하면 일요일이되, 휴무 요일이 아니면 주휴일로 보지 않는다(휴일근로와 소정근로가 겹치는 모순을 막는다). 명시한 주휴 요일은 반드시 휴무 요일이어야 한다.
+  const restDays = result.restWeekdays as number[];
+  const explicitHoliday = raw.weeklyHolidayWeekdays !== undefined;
+  const weeklyHoliday = raw.weeklyHolidayWeekdays ?? DEFAULT_WEEKLY_HOLIDAY_WEEKDAYS.filter(d => restDays.includes(d));
+  if (!Array.isArray(weeklyHoliday) || weeklyHoliday.length > 7 || weeklyHoliday.some(d => !Number.isInteger(d) || d < 0 || d > 6)) throw new PolicySettingsError("주휴 요일을 확인하세요.");
+  if (explicitHoliday && (weeklyHoliday as number[]).some(d => !restDays.includes(d))) throw new PolicySettingsError("주휴 요일은 휴무 요일 중에서 선택하세요.");
+  result.weeklyHolidayWeekdays = [...new Set(weeklyHoliday as number[])].sort((a, b) => a - b);
   for (const [key, definition] of Object.entries(choices)) {
     const value = raw[key] ?? "UNDECIDED";
     if (typeof value !== "string" || !Object.hasOwn(definition.options, value)) throw new PolicySettingsError(`${definition.label}을 확인하세요.`);
@@ -68,7 +91,7 @@ export function parseSettings(input: unknown): PolicySettings {
     const value = raw[key];
     if (value === undefined && key in decimalDefaults) { result[key] = decimalDefaults[key as keyof typeof decimalDefaults]; continue; }
     if (value == null || value === "") { result[key] = null; continue; }
-    if (typeof value !== "string" || value.length > 30 || !/^\d+(\.\d+)?$/.test(value) || Number(value) > 100 || (key === "holidayMultiplier" && Number(value) < 1)) throw new PolicySettingsError(`${label}을 확인하세요.`);
+    if (typeof value !== "string" || value.length > 30 || !/^\d+(\.\d+)?$/.test(value) || Number(value) > (key === "minimumHourlyWage" ? 1_000_000 : 100) || (key === "holidayMultiplier" && Number(value) < 1)) throw new PolicySettingsError(`${label}을 확인하세요.`);
     result[key] = value;
   }
   return result as PolicySettings;

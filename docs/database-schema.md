@@ -19,7 +19,7 @@
 
 attendance_events, payroll.audit_logs, payroll.payroll_adjustments는 UPDATE/DELETE 트리거로 변경을 금지한다. 이벤트의 선택 work_session_id도 삽입 시에만 설정한다. 이후 재계산 연결은 세션 input_snapshot에 원본 ID를 저장한다. 파생 세션을 먼저 만들거나 이벤트를 세션 없이 기록할 수 있다.
 
-정산은 기간·직원·계산 버전으로 고유하다. 계약의 포괄 포함시간 기본값은 960, allocation_policy와 allowance_comparison_policy는 UNDECIDED다. 미정 계약은 UNRESOLVED 계산만 허용하고 추가 지급액·총액은 NULL로 유지한다. 포함 시간과 실제 연장시간은 별도로 저장한다. 야간 연장은 전체 연장시간의 부분집합이다. 정책 상세는 향후 승인된 설정값을 사용하며, 지금 배정 순서를 구현하지 않는다.
+정산은 기간·직원·계산 버전으로 고유하다. 계약의 포괄 포함시간 기본값은 960(고정 연장시간), `monthly_standard_hours`(월 통상임금 산정 기준시간)·`weekly_scheduled_minutes`(주 소정근로 분, 1~2400)는 0024에서 추가되며 NULL은 종전 계약이다, allocation_policy와 allowance_comparison_policy는 UNDECIDED다. 미정 계약은 UNRESOLVED 계산만 허용하고 추가 지급액·총액은 NULL로 유지한다. 포함 시간과 실제 연장시간은 별도로 저장한다. 야간 연장은 전체 연장시간의 부분집합이다. 정책 상세는 향후 승인된 설정값을 사용하며, 지금 배정 순서를 구현하지 않는다.
 
 확정 전 서비스는 input_snapshot/basis_snapshot에 실제 정책·시급·계약·구간 및 계산 근거를 채우고 unresolved_reasons를 작성해야 한다. DB는 미정 계약, 미정 금액·라인아이템, 미확정 계산이 있는 기간의 확정을 차단한다. JSON 스냅샷의 업무 의미와 총합 대조, 전체 미정 정책 해소 여부는 후속 정산 서비스에서 추가 검증해야 한다. 스키마만으로 임금 계산의 적법성이나 정확성이 보장되지는 않는다.
 

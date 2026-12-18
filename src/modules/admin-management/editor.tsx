@@ -13,11 +13,11 @@ export function policyChoice(key: keyof typeof choices, value?: string) {
   const documented = workPolicyDefaults[key];
   return value && options.includes(value) ? value : typeof documented === "string" && options.includes(documented) ? documented : options[0];
 }
-/** 필드 문자열("0,6")을 휴무 요일 배열로 바꾼다. 값이 없으면 종전 규칙(토·일)이다. */
 /** 필드 문자열을 주휴 요일 배열로 바꾼다. 값이 없으면 문서 기본값(일요일)이다. */
 export function weeklyHolidayValues(value?: string) {
   return value === undefined ? [...DEFAULT_WEEKLY_HOLIDAY_WEEKDAYS] : value.split(",").filter(Boolean).map(Number);
 }
+/** 필드 문자열("0,6")을 휴무 요일 배열로 바꾼다. 값이 없으면 종전 규칙(토·일)이다. */
 export function restWeekdayValues(value?: string) {
   return value === undefined ? [...DEFAULT_REST_WEEKDAYS] : value.split(",").filter(Boolean).map(Number);
 }

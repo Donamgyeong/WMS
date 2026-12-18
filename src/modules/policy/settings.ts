@@ -65,8 +65,12 @@ export function parseSettings(input: unknown): PolicySettings {
   const rest = raw.restWeekdays ?? [...DEFAULT_REST_WEEKDAYS];
   if (!Array.isArray(rest) || rest.length > 6 || rest.some(d => !Number.isInteger(d) || d < 0 || d > 6)) throw new PolicySettingsError("휴무 요일을 확인하세요. 모든 요일을 휴무로 지정할 수 없습니다.");
   result.restWeekdays = [...new Set(rest as number[])].sort((a, b) => a - b);
-  const weeklyHoliday = raw.weeklyHolidayWeekdays ?? [...DEFAULT_WEEKLY_HOLIDAY_WEEKDAYS];
+  // 생략하면 일요일이되, 휴무 요일이 아니면 주휴일로 보지 않는다(휴일근로와 소정근로가 겹치는 모순을 막는다). 명시한 주휴 요일은 반드시 휴무 요일이어야 한다.
+  const restDays = result.restWeekdays as number[];
+  const explicitHoliday = raw.weeklyHolidayWeekdays !== undefined;
+  const weeklyHoliday = raw.weeklyHolidayWeekdays ?? DEFAULT_WEEKLY_HOLIDAY_WEEKDAYS.filter(d => restDays.includes(d));
   if (!Array.isArray(weeklyHoliday) || weeklyHoliday.length > 7 || weeklyHoliday.some(d => !Number.isInteger(d) || d < 0 || d > 6)) throw new PolicySettingsError("주휴 요일을 확인하세요.");
+  if (explicitHoliday && (weeklyHoliday as number[]).some(d => !restDays.includes(d))) throw new PolicySettingsError("주휴 요일은 휴무 요일 중에서 선택하세요.");
   result.weeklyHolidayWeekdays = [...new Set(weeklyHoliday as number[])].sort((a, b) => a - b);
   for (const [key, definition] of Object.entries(choices)) {
     const value = raw[key] ?? "UNDECIDED";

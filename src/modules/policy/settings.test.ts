@@ -32,6 +32,14 @@ it("근로 정책 문서 기본값은 신규 정책 입력값이며 저장된 �
 it("정기 주휴 요일은 생략하면 일요일이고 지정하면 정렬·중복 제거하며 잘못된 값은 거부한다", () => {
   expect(parseSettings({}).weeklyHolidayWeekdays).toEqual([0]);
   expect(parseSettings({ weeklyHolidayWeekdays: [] }).weeklyHolidayWeekdays).toEqual([]);
-  expect(parseSettings({ weeklyHolidayWeekdays: [3, 0, 3] }).weeklyHolidayWeekdays).toEqual([0, 3]);
+  expect(parseSettings({ restWeekdays: [0, 3, 6], weeklyHolidayWeekdays: [3, 0, 3] }).weeklyHolidayWeekdays).toEqual([0, 3]);
   for (const v of [[7], [-1], [1.5], "0"]) expect(() => parseSettings({ weeklyHolidayWeekdays: v })).toThrow();
+});
+
+it("주휴 요일은 휴무 요일 안에서만 지정하며 생략 기본값(일요일)은 휴무 요일일 때만 적용한다", () => {
+  expect(parseSettings({ restWeekdays: [6] }).weeklyHolidayWeekdays).toEqual([]);
+  expect(parseSettings({ restWeekdays: [0, 6] }).weeklyHolidayWeekdays).toEqual([0]);
+  expect(() => parseSettings({ restWeekdays: [6], weeklyHolidayWeekdays: [0] })).toThrow();
+  expect(() => parseSettings({ weeklyHolidayWeekdays: [3] })).toThrow();
+  expect(parseSettings({ restWeekdays: [0, 6], weeklyHolidayWeekdays: [6] }).weeklyHolidayWeekdays).toEqual([6]);
 });

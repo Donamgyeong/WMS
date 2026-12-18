@@ -51,7 +51,7 @@ export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
     {data && <>
       <p>근태 현황 범위 · {data.departments.find(d => d.id === department)?.name ?? (department ? "부서 미배정" : area === "admin" ? "전체 조직" : "담당 부서 전체")}</p>
       <div className="ws-live-metrics">
-        {[["재직 직원", rows.length], ["근무 중", rows.filter(e => e.state === "WORKING").length], ["휴게 중", rows.filter(e => e.state === "ON_BREAK").length], ["승인 휴가·반차", rows.filter(e => e.onLeave).length], ["미종료 기록", missing.length]].map(([label, count]) => <section key={label} className="ws-live-card"><h2>{label}</h2><strong>{count}{label === "미종료 기록" ? "건" : "명"}</strong></section>)}
+        {[["미종료 기록", missing.length], ["계산 미확정", rows.filter(e => e.unresolvedDates.length).length], ...(currentWeek ? [["출근 기록 없음", rows.filter(e => e.state === "NOT_STARTED" && !e.onLeave).length]] : []), ["재직 직원", rows.length], ["근무 중", rows.filter(e => e.state === "WORKING").length], ["휴게 중", rows.filter(e => e.state === "ON_BREAK").length], ["승인 휴가·반차", rows.filter(e => e.onLeave).length]].map(([label, count]) => <section key={label} className="ws-live-card" data-zero={count === 0}><h2>{label}</h2><strong>{count}{label === "미종료 기록" ? "건" : "명"}</strong></section>)}
       </div>
       <section className="ws-live-card" aria-label="미종료 근무 확인"><h2>미종료 근무 확인</h2>{missing.length ? <ul>{missing.map(m => <li key={m.id}><Link href={`/${area}/attendance?employeeId=${encodeURIComponent(m.employeeId)}&workDate=${m.date}`}>{m.name} · {m.date} 출근 후 미종료 · 기록 확인 →</Link></li>)}</ul> : <p>이전 근무일의 미종료 기록이 없습니다.</p>}</section>
       {area === "admin" && <section className="ws-live-card" aria-label="부서별 오늘 현황"><h2>부서별 오늘 현황</h2>{rows.length ? <div className="ws-live-table ws-management-table"><table>

@@ -70,7 +70,7 @@ test("화면 목적에 맞는 필터와 계산 대상을 사용하고 새로고�
   await page.goto("/admin/contracts?employeeId=employee");
   await expect(page.getByLabel("기준일", { exact: true })).toBeVisible();
   await expect(page.getByLabel("종료일", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "계약 등록·새 버전 생성", exact: true }).click();
+  await page.getByRole("button", { name: "신규 계약", exact: true }).click();
   const contract = page.getByRole("dialog");
   await expect(contract.getByLabel("대상 직원")).toHaveValue("employee");
   await contract.getByRole("button", { name: "닫기", exact: true }).click();

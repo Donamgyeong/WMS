@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { CompensationData } from "./service";
 import { StatusMessage } from "@/modules/workspace/feedback";
-export function CompensationEditor({ employees, onSaved, initialEmployeeId = "" }: { initialEmployeeId?: string; employees: { id: string; name: string; department: string }[]; onSaved: () => Promise<void> }) {
+export type ContractRequest = { employeeId: string; nonce: number };
+export function CompensationEditor({ employees, onSaved, initialEmployeeId = "", request }: { request?: ContractRequest; initialEmployeeId?: string; employees: { id: string; name: string; department: string }[]; onSaved: () => Promise<void> }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [employeeId, setEmployeeId] = useState(initialEmployeeId);
   const [data, setData] = useState<CompensationData>();
@@ -20,6 +21,12 @@ export function CompensationEditor({ employees, onSaved, initialEmployeeId = "" 
     fetch(`/api/admin/payroll/employees/${encodeURIComponent(employeeId)}/compensation`, { cache: "no-store", signal: controller.signal }).then(async r => { const v = await r.json(); if (!r.ok) throw new Error(v.error); if (!controller.signal.aborted) setData(v); }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
   }, [employeeId, reload]);
+  // 목록 행에서 요청한 직원으로 편집 모달을 연다.
+  useEffect(() => {
+    if (!request) return;
+    const timer = setTimeout(() => { setData(undefined); setEmployeeId(request.employeeId); setPreviousId(""); setFrom(""); setTo(""); setBaseSalary(""); setOvertimeRate(""); setIncluded("960"); setReason(""); setError(""); setNotice(""); setReload(n => n + 1); dialog.current?.showModal(); }, 0);
+    return () => clearTimeout(timer);
+  }, [request]);
   const rows = data?.contracts ?? [];
   const previous = rows.find(r => r.id === previousId);
   const affected = data?.periods.filter(p => from && p.to > from && (!to || p.from < to)) ?? [];
@@ -39,7 +46,7 @@ export function CompensationEditor({ employees, onSaved, initialEmployeeId = "" 
     finally { inFlight.current = false; setBusy(false); }
   }
   return <>
-    <div className="ws-inline-actions"><button type="button" onClick={() => dialog.current?.showModal()}>계약 등록·새 버전 생성</button></div>
+    <div className="ws-inline-actions"><button type="button" onClick={() => dialog.current?.showModal()}>신규 계약</button></div>
     <dialog ref={dialog} className="ws-config-dialog" aria-label="계약 등록·새 버전 생성" onCancel={e => { if (busy) e.preventDefault(); }}>
       <div className="ws-config-dialog-header"><h2>계약 등록·새 버전 생성</h2><button type="button" disabled={busy} onClick={() => dialog.current?.close()}>닫기</button></div>
       <section className="ws-live-card ws-config" aria-label="계약 편집">

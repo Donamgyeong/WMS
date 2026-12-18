@@ -126,11 +126,11 @@ export async function getManagement(principal: Principal, area: "team" | "admin"
     unavailable.push("근무지 삭제·사용 중지");
   } else if (key === "admin-contracts") {
     const contracts = await db.select().from(s.compensationContracts).where(employeeScope(s.compensationContracts.employeeId)).orderBy(desc(s.compensationContracts.effectiveFrom));
-    add("계약 이력", ["직원·부서", "월 기본급", "연장 시급", "유효 기간", "기본급 포함 연장시간", "종전 시급·고정수당 (참고)"], contracts.map(c => row(c.id, [names.get(c.employeeId), money(c.baseSalary), money(c.overtimeHourlyRate), effective(c), minutes(c.includedOvertimeMinutes), c.hourlyRate === null && c.fixedOvertimeAllowance === null ? "—" : `${money(c.hourlyRate)} · ${money(c.fixedOvertimeAllowance ?? "0")}`], { employeeId: c.employeeId })));
     add("기준일 계약 상태", ["직원·부서", "계약"], selected.map(p => {
       const current = contracts.find(c => c.employeeId === p.id && c.effectiveFrom <= query.from && (!c.effectiveTo || c.effectiveTo > query.from));
       return row(p.id, [names.get(p.id), !current ? "기준일 유효 계약 없음" : current.baseSalary === null || current.overtimeHourlyRate === null ? "기본급·연장 시급 미확정" : "기준일 유효"], { employeeId: p.id });
     }));
+    add("계약 이력", ["직원·부서", "월 기본급", "연장 시급", "유효 기간", "기본급 포함 연장시간", "종전 시급·고정수당 (참고)"], contracts.map(c => row(c.id, [names.get(c.employeeId), money(c.baseSalary), money(c.overtimeHourlyRate), effective(c), minutes(c.includedOvertimeMinutes), c.hourlyRate === null && c.fixedOvertimeAllowance === null ? "—" : `${money(c.hourlyRate)} · ${money(c.fixedOvertimeAllowance ?? "0")}`], { employeeId: c.employeeId })));
     unavailable.push("월중 계약 변경 시 기본급·포함 연장시간 적용 (계산 미확정으로 보존)");
   } else if (key === "admin-settlements") {
     const periods = await db.select().from(s.payrollPeriods).where(sql`${s.payrollPeriods.periodStart} < ${query.to}::date and ${s.payrollPeriods.periodEnd} > ${query.from}::date`).orderBy(desc(s.payrollPeriods.periodStart));

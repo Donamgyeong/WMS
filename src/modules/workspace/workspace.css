@@ -413,3 +413,6 @@ details.ws-live-note ul { margin: 8px 0 0; padding-left: 18px; display: grid; ga
 .ws-count { font-size: 13px; font-weight: 400; color: #53626f; margin-inline-start: 6px; }
 .ws-live-asof { text-align: right; }
 @media (max-width: 767px) { .ws-live { padding: 20px 16px 32px; } }
+.ws-live-metrics { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.ws-live-metrics .ws-live-card[data-zero="true"] { padding: 14px 18px; gap: 4px; background: #f9fafb; }
+.ws-live-metrics .ws-live-card[data-zero="true"] > strong { font-size: 18px; color: #53626f; font-weight: 400; }

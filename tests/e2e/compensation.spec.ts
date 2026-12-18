@@ -11,7 +11,7 @@ test("계약에 기본급·포함 연장시간·연장 시급을 등록하고 �
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page).toHaveURL(/\/me$/);
   await page.goto("/admin/contracts");
-  await page.getByRole("button", { name: "계약 등록·새 버전 생성", exact: true }).click();
+  await page.getByRole("button", { name: "신규 계약", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("대상 직원").selectOption("employee");
   await dialog.getByLabel("적용 시작일", { exact: true }).fill("2026-01-01");
@@ -62,7 +62,7 @@ for (const width of [1440, 1024, 390, 320]) {
     await page.getByRole("button", { name: "로그인", exact: true }).click();
     await expect(page).toHaveURL(/\/me$/);
     await page.goto("/admin/contracts?employeeId=employee");
-    await page.getByRole("button", { name: "계약 등록·새 버전 생성", exact: true }).click();
+    await page.getByRole("button", { name: "신규 계약", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByLabel("대상 직원")).toHaveValue("employee");
     await expect(dialog.getByLabel("월 기본급 (원)")).toBeVisible();
@@ -93,7 +93,7 @@ test("조회 로딩·오류와 저장 충돌에서도 계약 입력·목록 검�
     await gate;
     await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "테스트 조회 오류" }) });
   });
-  await page.getByRole("button", { name: "계약 등록·새 버전 생성", exact: true }).click();
+  await page.getByRole("button", { name: "신규 계약", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("대상 직원").selectOption("employee");
   await expect(dialog.getByRole("status")).toContainText("이력 조회 중");

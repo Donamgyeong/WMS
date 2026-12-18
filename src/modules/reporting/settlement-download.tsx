@@ -42,7 +42,7 @@ export function SettlementDownload({ month, employeeId, filters, disabled }: {
     <div className="ws-inline-actions">
       <button className="ws-secondary" type="button" disabled={disabled || downloading} onClick={() => void download("summary")}>요약 Excel</button>
       <button className="ws-secondary" type="button" disabled={disabled || downloading} onClick={() => void download("detail")}>상세 구간 Excel</button>
-      <span>{month} · 적용 조건의 전체 결과</span>
+      <span>{disabled ? "내보낼 정산 결과가 없거나 조회 중입니다. 계산 후 조회하면 사용할 수 있습니다." : `${month} · 적용 조건의 전체 결과`}</span>
     </div>
     {downloading && <StatusMessage tone="loading">정산 Excel 생성 중입니다.</StatusMessage>}
     {error && <StatusMessage tone="error" title="Excel을 내려받지 못했습니다">{error}</StatusMessage>}

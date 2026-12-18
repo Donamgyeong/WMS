@@ -51,7 +51,8 @@ export const defaultSettings = { ...Object.fromEntries([...Object.keys(choices).
  */
 export const workPolicyDefaults: Partial<PolicySettings> = {
   nightEndHour: 6, nonOvertimeNight: "ADD_PREMIUM", nightPremium: "0.5", nightOvertimeAddition: "0.5", holidayPremium: "0.5",
-  weeklyHolidayWeekdays: [0], allocation: "CHRONOLOGICAL", holidayInclusion: "EXCLUDE", overtimeApproval: "NOT_REQUIRED",
+  // 주 시작일은 문서가 직접 정하지 않았다. 정기 주휴일이 일요일(§4.3)이므로 월요일 시작을 신규 정책의 입력 기본값으로 둔다(확인 필요).
+  weekStartsOn: 1, weeklyHolidayWeekdays: [0], allocation: "CHRONOLOGICAL", holidayInclusion: "EXCLUDE", overtimeApproval: "NOT_REQUIRED",
 };
 export class PolicySettingsError extends Error {}
 export function parseSettings(input: unknown): PolicySettings {

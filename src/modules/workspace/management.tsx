@@ -5,6 +5,7 @@ import { SettlementDownload } from "@/modules/reporting/settlement-download";
 import { SettlementActions } from "@/modules/settlement/editor";
 import { BatchEditor } from "@/modules/payroll/batch-editor";
 import { CompensationEditor } from "@/modules/payroll/editor";
+import { EmployeeCalculate } from "@/modules/payroll/employee-calculate";
 import { TimeBars, dailyTotals } from "./time-bars";
 import { ScheduleGrid, DepartmentTree, AllocationChart } from "./management-charts";
 import { DailyAttendanceChart } from "./daily-attendance-chart";
@@ -139,6 +140,8 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
     {busy && <StatusMessage tone="loading">조회 중입니다.</StatusMessage>}{error && <StatusMessage tone="error" title="조회하지 못했습니다" note={data ? "이전 조회 결과입니다." : undefined} action={<button type="button" onClick={() => void refresh()}>다시 조회</button>}>{error}</StatusMessage>}{notice && <StatusMessage tone="success">{notice}</StatusMessage>}
     {data && <>
       {settlements && <SettlementActions month={query.from.slice(0, 7)} calculationId={selection?.calculationId} employeeName={data.employees.find(p => p.id === selection?.employeeId)?.name} finalized={detail?.sections.find(s => s.title === "정산 버전 이력")?.rows.find(r => r.id === selection?.calculationId)?.cells[2] === "FINALIZED"} onSaved={async () => { await Promise.all([refresh(), refreshDetail()]); }} />}
+      {settlements && <p className="ws-live-note" aria-label="계산 대상">계산 대상: {person ? `선택 직원 ${person.name} 1명` : "전체 조직"} · {query.from.slice(0, 7)} 정산월{person ? " · 아래 ‘전체 직원 계산’은 조회 직원과 무관하게 조직 전체를 계산합니다." : ""}</p>}
+      {settlements && person && <EmployeeCalculate key={`${person.id}:${query.from}`} employeeId={person.id} employeeName={person.name} month={query.from.slice(0, 7)} eligible={person.payrollEligible !== false} onSaved={refresh} />}
       {settlements && <ActionDialog title="전체 직원 계산">{openCount => <BatchEditor key={query.from} month={query.from.slice(0,7)} openCount={openCount} onSaved={refresh}/>}</ActionDialog>}
       {contracts && <CompensationEditor key={query.employeeId ?? "all"} employees={data.employees} initialEmployeeId={query.employeeId} onSaved={refresh} />}
       {attendance && <p className="ws-live-note">출근일 기준 · 미종료 근무는 잠정 집계합니다. 상세에서 원본·정정·계산 이력을 확인하세요.</p>}

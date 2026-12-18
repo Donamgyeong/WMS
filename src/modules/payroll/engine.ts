@@ -69,10 +69,7 @@ export function calculatePayroll(input: WageInput) {
   const nightUnit = (line: (typeof lines)[number]) => rate && settings.nightOvertimeAddition !== null && m.decimal(line.overtimeMultiplier).n > BigInt(0) ? m.mul(m.div(rate, m.decimal(line.overtimeMultiplier)), m.decimal(settings.nightOvertimeAddition)) : null;
   // 휴일 가산 단가: 통상시급 환산(연장 시급 ÷ 연장 배율) × 휴일 가산 비율. 야간 가산과 독립이라 함께 적용된다.
   const holidayUnit = (line: (typeof lines)[number]) => rate && settings.holidayPremium !== null && m.decimal(line.overtimeMultiplier).n > BigInt(0) ? m.mul(m.div(rate, m.decimal(line.overtimeMultiplier)), m.decimal(settings.holidayPremium)) : null;
-  // 포함 시간이 모자라지 않거나 한 종류의 연장만 있으면 배정 순서는 금액에 영향이 없다.
-  const eligibleLines = lines.filter(l => l.eligible);
-  const orderMatters = eligibleLines.some(l => l.isNight) && eligibleLines.some(l => !l.isNight) && eligibleMs > includedMs;
-  if (settings.allocation === "UNDECIDED" && orderMatters) reasons.add("ALLOCATION_UNDECIDED");
+  // 포함 시간 안에서도 야간·휴일 가산을 별도 지급하므로 일반·야간 연장의 배정 순서는 총액에 영향이 없다(문서 §5.3). ALLOCATION_UNDECIDED 보류를 쓰지 않는다.
   if (settings.rounding === "UNDECIDED") reasons.add("ROUNDING_UNDECIDED");
   if (settings.monthAttribution === "UNDECIDED") reasons.add("MONTH_ATTRIBUTION_UNDECIDED");
   const ordered = [...lines].sort((a, b) => {
@@ -121,7 +118,8 @@ export function calculatePayroll(input: WageInput) {
     const nu = night ? nightUnit(line) : zero, hu = holiday ? holidayUnit(line) : zero;
     if (!rate || (night && !nu) || (holiday && !hu)) {
       line.additionalAmount = null;
-      if (payableMs > 0) {
+      // 포함 시간 안의 야간·휴일 가산도 별도 지급 대상이므로 단가가 없으면 보류한다.
+      if (payableMs > 0 || included > 0 && (night || holiday)) {
         additionalKnown = false;
         if (!rate) reasons.add("OVERTIME_RATE_MISSING");
         else if (night && !nu) reasons.add("NIGHT_OVERTIME_ADDITION_UNDECIDED");
@@ -132,7 +130,8 @@ export function calculatePayroll(input: WageInput) {
     const perHour = m.add(m.add(rate, nu ?? zero), hu ?? zero);
     line.amount = m.mul(perHour, m.ratio(BigInt(line.ms), BigInt(3_600_000)));
     line.grossAmount = m.terminating(line.amount); line.exactAmount = m.exact(line.amount);
-    line.payableAmount = m.mul(perHour, m.ratio(BigInt(payableMs), BigInt(3_600_000)));
+    // 포함 연장시간(기본급에 포함된 1.5배분) 안에서도 야간·휴일 가산은 별도로 지급한다(문서 §5.3).
+    line.payableAmount = m.add(m.mul(perHour, m.ratio(BigInt(payableMs), BigInt(3_600_000))), m.mul(m.add(nu ?? zero, hu ?? zero), m.ratio(BigInt(included), BigInt(3_600_000))));
     line.additionalAmount = m.terminating(line.payableAmount);
     additional = m.add(additional, line.payableAmount);
   }

@@ -52,7 +52,7 @@ export function ScheduleGrid({ data, filters, employeeId, edit }: { data: Manage
   const selectedLeaves = members.flatMap(person => onDay(selected, person.id).map(row => ({ person, row })));
   const offsetDays = new Date(visibleDates[0]).getUTCDay();
   return <section className="ws-live-card"><h2>{edit ? "월간 공통 휴일" : "부서 주간 일정"}</h2>
-    <p>직원·부서 조건은 휴가·반차에 적용합니다. 내용 검색은 아래 조회 목록에 적용합니다.</p>
+    <p>직원·부서 조건은 휴가·반차에, 내용 검색은 아래 목록에 적용됩니다.</p>
     {!edit && <div className="ws-inline-actions"><button disabled={!offset} onClick={() => { setOffset(offset - 7); setSelected(dates[offset - 7]); }}>이전 7일</button>
       <button disabled={offset + 7 >= dates.length} onClick={() => { setOffset(offset + 7); setSelected(dates[offset + 7]); }}>다음 7일</button></div>}
     {edit ? <div className="ws-month-grid">{["일","월","화","수","목","금","토"].map(d => <span className="ws-month-weekday" key={d}>{d}</span>)}

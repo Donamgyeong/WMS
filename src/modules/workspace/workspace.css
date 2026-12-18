@@ -64,7 +64,7 @@
 .ws-live-card { padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: white; display: grid; gap: 16px; min-width: 0; }
 .ws-live-card h2 { font-size: 16px; }
 .ws-live-card > strong { font-size: 30px; }
-.ws-live-card p, .ws-live-note { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.ws-live-card p, .ws-live-note { font-size: 13px; color: #53626f; overflow-wrap: anywhere; }
 .ws-live-table { overflow-x: auto; }
 .ws-live-table table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .ws-live-table th, .ws-live-table td { padding: 14px 12px; border-bottom: 1px solid var(--line); text-align: left; min-width: 100px; }
@@ -406,3 +406,10 @@ details.ws-live-note ul { margin: 8px 0 0; padding-left: 18px; display: grid; ga
 .ws-change-op[data-operation=EXCLUDE] { background: #fdecec; border-color: #e2a3a3; }
 @media (max-width: 767px) { .ws-request-detail { padding: 12px 14px; } }
 .ws-row-list .ws-change-op { justify-self: start; }
+
+/* 관리자 UI 개선: 공통 조회 폼·여백·목록 제목 */
+.ws-live { gap: 16px; padding: 32px 64px 48px; }
+.ws-live-filters label { font-size: 13px; }
+.ws-count { font-size: 13px; font-weight: 400; color: #53626f; margin-inline-start: 6px; }
+.ws-live-asof { text-align: right; }
+@media (max-width: 767px) { .ws-live { padding: 20px 16px 32px; } }

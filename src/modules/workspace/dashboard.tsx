@@ -40,7 +40,6 @@ export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
   const visible = rows.filter(e => e.name.toLowerCase().includes(search.trim().toLowerCase()) && (!currentWeek || !stateFilter || e.state === stateFilter));
   const missing = rows.flatMap(e => e.missingDates.map(date => ({ id: `${e.id}-${date}`, name: e.name, employeeId: e.id, date })));
   return <div className="ws-live">
-    <p className="ws-live-eyebrow">{area === "admin" ? "ADMIN" : "TEAM"} WORKSPACE</p>
     <h1>{area === "admin" ? "전체 운영 현황" : "우리 부서의 오늘"}</h1>
     <p>{data ? `${data.today} · 서울 시간` : error ? "현황을 조회하지 못했습니다." : "현황을 불러오는 중입니다."}</p>
     <div className="ws-live-filters">
@@ -90,7 +89,7 @@ export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
         {!data.settlements?.length ? <p>등록된 정산 기간이 없습니다.</p> : data.settlements.map(s => <div key={s.id} className="ws-live-settlement"><h3>{s.from}~{s.to} (종료일 제외)</h3><p>상태 {s.status === "FINALIZED" ? "확정" : s.status === "CALCULATED" ? "계산 완료" : "진행 중"} · 계산 {s.calculations}명 · 미확정 {s.unresolved}명</p><p>추가 지급액 {s.additionalPay === null ? "미확정" : `${s.additionalPay}원`} · 총액 {s.totalPay === null ? "미확정" : `${s.totalPay}원`}</p></div>)}
         <p>저장된 계산 대상의 합계입니다. 미등록 직원의 임금은 포함하지 않습니다.</p><Link href="/admin/settlements">정산 목록 보기 →</Link>
       </section>}
-      <p className="ws-live-note">실제 DB 조회 · {dateTime(data.asOf)} 기준 · 30초마다 갱신</p>
+      <p className="ws-live-note">마지막 갱신 {dateTime(data.asOf)} · 30초마다 자동 갱신</p>
     </>}
   </div>;
 }

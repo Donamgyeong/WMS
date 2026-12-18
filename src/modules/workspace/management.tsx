@@ -119,9 +119,11 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
     finally { setRecalculating(false); }
   }
   const person = data?.employees.find(p => p.id === query.employeeId);
+  // 검색 범위가 다른 화면에서만 안내한다. 조회 버튼과 필터의 기본 동작은 문구 없이 드러난다.
+  const scopeNote = settings ? "직원·부서 조건은 정책 적용 이력에만 적용됩니다. 정책·근무지는 공통 설정입니다." : organization ? "직원·부서 조건과 검색은 직원·부서 목록에 적용됩니다." : contracts ? "계약 이력은 전체를 표시하고 기준일로 유효 여부를 확인합니다." : "";
   const context = `${person ? `${person.name} · ${person.department}` : "직원 전체"} · ${settings || organization ? "전체 이력" : contracts ? `${query.from} 기준` : holidayMonth ? `${query.from.slice(0, 7)} 조회 월` : settlements ? `${query.from.slice(0, 7)} 정산월` : `${query.from} ~ ${previousDate(query.to)}`}`;
   return <div className="ws-live">
-    <div className="ws-page-heading"><p className="ws-live-eyebrow">{area === "admin" ? "ADMIN" : "TEAM"} WORKSPACE</p><h1>{route.title}</h1><p>서울 시간 기준</p></div>
+    <div className="ws-page-heading"><h1>{route.title}</h1></div>
     {area === "admin" && (organization || settings) && <ConfigurationDialog request={editing} onClose={() => setEditing(null)} onSaved={refresh} />}
     <section className="ws-live-card" aria-label="조회 조건"><form className="ws-live-filters" onSubmit={apply}>
       {monthly ? <>{holidayMonth && <button className="ws-secondary" type="button" disabled={busy || !month} onClick={() => moveMonth(-1)}>이전 달</button>}<label>{holidayMonth ? "조회 월" : "정산월"}<input type="month" required aria-label={holidayMonth ? "조회 월" : "정산월"} value={month} onChange={e => setMonth(e.target.value)} /></label>{holidayMonth && <button className="ws-secondary" type="button" disabled={busy || !month} onClick={() => moveMonth(1)}>다음 달</button>}</> : !organization && !settings && <>
@@ -134,8 +136,8 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
       {attendance && <label>상태<select aria-label="상태" value={draft.status} onChange={e => setDraft(f => ({ ...f, status: e.target.value }))}><option value="">상태 전체</option><option value="WORKING">근무 중</option><option value="ON_BREAK">휴게 중</option><option value="FINISHED">퇴근 완료</option><option value="OPEN_SESSION">미종료</option></select></label>}
       {settlements && <label>상태<select aria-label="상태" value={draft.status} onChange={e => setDraft(f => ({ ...f, status: e.target.value }))}><option value="">상태 전체</option>{settlementStatuses.map(status => <option key={status} value={status}>{displayValue(status)}</option>)}</select></label>}
       <button className="ws-primary" type="submit" disabled={busy}>{monthly ? "월 조회" : contracts ? "기준일 조회" : organization || settings ? "조회" : "기간 조회"}</button>
-      <button className="ws-secondary" type="button" disabled={busy} onClick={() => void refresh()}>적용 조건 새로고침</button>
-    </form><p>조건을 입력한 뒤 조회를 누르세요. 직원·부서는 직원 연결 목록에 적용하고, 내용 검색은 목록에만 적용합니다. 선택 기록의 상세 근거는 검색하지 않습니다.</p>
+      <button className="ws-secondary" type="button" disabled={busy} onClick={() => void refresh()}>새로고침</button>
+    </form>{scopeNote && <p className="ws-live-note">{scopeNote}</p>}
     <p aria-label="적용된 조회 조건">적용됨: {context}{filters.search && ` · 검색: ${filters.search}`}{filters.department && ` · 부서: ${data?.departments.find(d => d.id === filters.department)?.name ?? "부서 미배정"}`}{filters.status && ` · 상태: ${displayValue(filters.status)}`}</p></section>
     {busy && <StatusMessage tone="loading">조회 중입니다.</StatusMessage>}{error && <StatusMessage tone="error" title="조회하지 못했습니다" note={data ? "이전 조회 결과입니다." : undefined} action={<button type="button" onClick={() => void refresh()}>다시 조회</button>}>{error}</StatusMessage>}{notice && <StatusMessage tone="success">{notice}</StatusMessage>}
     {data && <>
@@ -146,8 +148,6 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
       {contracts && <CompensationEditor key={query.employeeId ?? "all"} employees={data.employees} initialEmployeeId={query.employeeId} onSaved={refresh} />}
       {attendance && <p className="ws-live-note">출근일 기준 · 미종료 근무는 잠정 집계합니다. 상세에서 원본·정정·계산 이력을 확인하세요.</p>}
       {route.key.endsWith("calendar") && <p className="ws-live-note">공통 캘린더에 등록된 날은 전 직원의 휴일입니다. 그 외 토·일은 휴무일, 평일은 근무일입니다.</p>}
-      {contracts && <p className="ws-live-note">계약은 전체 이력을 표시하고 기준일로 유효 여부를 확인합니다.</p>}
-      {settings && <p className="ws-live-note">정책·근무지는 공통 설정입니다. 직원·부서 조건은 정책 배정 목록에만 적용합니다.</p>}
       {attendance && query.employeeId && <form className="ws-live-filters" onSubmit={event => {
         event.preventDefault();
         try {
@@ -156,7 +156,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
           setDetail(undefined); setNotice(""); setSelection(target);
         } catch { setError("근무일을 확인하세요."); }
       }}><label>상세 조회 근무일<input type="date" value={lookupDate} onChange={event => setLookupDate(event.target.value)} required /></label><button type="submit">근무일 상세 열기</button></form>}
-      <h2 ref={listHeading} tabIndex={-1} className="ws-list-heading">조회 목록</h2>
+      <h2 ref={listHeading} tabIndex={-1} className="ws-list-heading">{route.label} <span className="ws-count">{data.sections.find(s => !detailSections.has(s.title))?.rows.length ?? 0}건</span></h2>
       <div className="ws-section-stack" aria-busy={busy} inert={busy}>
       {route.key.endsWith("calendar") && <ScheduleGrid key={data.from + data.to} data={data} filters={filters} employeeId={query.employeeId} edit={area === "admin" ? refresh : undefined} />}
       {organization && <DepartmentTree rows={data.sections.find(s => s.title === "부서 정보")?.rows ?? []} onSelect={department => { setFilters(f => ({ ...f, department })); setDraft(f => ({ ...f, department })); setFilterVersion(v => v + 1); }} />}
@@ -165,8 +165,8 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
       </div>
     </>}
     {selection && <section className="ws-detail-panel" aria-label="선택 기록 상세">
-      <div className="ws-panel-heading"><h2 ref={detailHeading} tabIndex={-1}>{selection.workDate ? `선택 근무일 ${selection.workDate}` : "선택 정산 상세"}</h2><button className="ws-secondary" type="button" onClick={closeDetail}>상세 닫기 · 목록으로</button></div>
-      <p>{(detail ?? data)?.employees.find(p => p.id === selection.employeeId)?.name} · 목록의 검색 조건과 별도로 상세 근거를 표시합니다.</p>
+      <div className="ws-panel-heading"><h2 ref={detailHeading} tabIndex={-1}>{selection.workDate ? `선택 근무일 ${selection.workDate}` : "선택 정산 상세"}</h2><button className="ws-secondary" type="button" onClick={closeDetail}>닫기</button></div>
+      <p>{(detail ?? data)?.employees.find(p => p.id === selection.employeeId)?.name}{selection.workDate ? ` · ${selection.workDate}` : ""}</p>
       {detailBusy && <StatusMessage tone="loading">상세 조회 중입니다.</StatusMessage>}{detailError && <StatusMessage tone="error" title="상세를 조회하지 못했습니다" action={<button type="button" onClick={() => void refreshDetail()}>상세 다시 조회</button>}>{detailError}</StatusMessage>}
       <div className="ws-inline-actions">{area === "admin" && attendance && <button disabled={detailBusy || recalculating} onClick={() => void recalculate()}>선택 근무일 재계산</button>}{area === "team" && route.key !== "team-detail" && <Link href={`/team/attendance/detail?employeeId=${encodeURIComponent(selection.employeeId ?? "")}&workDate=${selection.workDate}`}>근태 상세 페이지 →</Link>}</div>
       {attendance && detail?.correctionTarget && selection.employeeId && selection.workDate && <ActionDialog
@@ -178,8 +178,7 @@ export function WorkspaceManagement({ area, route }: { area: "team" | "admin"; r
       {attendance && detail && <section className="ws-live-card"><h3>원본 근무 타임라인</h3><ol className="ws-event-line">{detail.sections.find(s => s.title === "원본 이벤트")?.rows.map(r => <li key={r.id}><time>{r.cells[0]}</time> <span className="ws-chip">{displayValue(r.cells[2])}</span></li>)}</ol></section>}
       {detail?.sections.filter(s => detailSections.has(s.title)).map(section => <ManagementTable key={section.title} section={section} rows={section.rows} onSelect={selectRecord} />)}
     </section>}
-    {data && <><details className="ws-live-note" aria-label="미구현 기능"><summary>지원 범위와 미구현 기능</summary><ul>{data.unavailable.map(item => <li key={item}>{item}</li>)}</ul></details>
-    <p className="ws-live-note ws-live-asof">실제 DB 조회 · {dateTime(data.asOf)} 기준</p></>}
+    {data && <p className="ws-live-note ws-live-asof">마지막 갱신 {dateTime(data.asOf)}</p>}
   </div>;
 }
 function Cell({ value, column, summary }: { value: string; column: string; summary?: boolean }) {
@@ -190,6 +189,7 @@ function Cell({ value, column, summary }: { value: string; column: string; summa
     const head = items.slice(0, 3), rest = items.slice(3);
     return <><ul className="ws-reason-list">{head.map((item, i) => <li key={i}>{show(item)}</li>)}</ul>{rest.length > 0 && <details><summary>나머지 {rest.length}건 보기</summary><ul className="ws-reason-list">{rest.map((item, i) => <li key={i}>{show(item)}</li>)}</ul></details>}</>;
   }
+  if (column === "계산 상태") return <span className={`ws-chip ${value === "계산 완료" ? "ws-chip-ok" : value === "미확정" ? "ws-chip-warn" : ""}`}>{value}</span>;
   const technical = isTechnicalCell(column, value);
   if (technical) return <details><summary>기술 상세 보기</summary><pre className="ws-live-json">{value}</pre></details>;
   return <>{displayValue(value)}</>;

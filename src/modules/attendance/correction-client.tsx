@@ -91,7 +91,7 @@ export function CorrectionClient({ mode = "employee", initialSessionId, initialW
     if (statusFilter === "DONE") return ["APPROVED", "REJECTED"].includes(r.status);
     return !statusFilter || r.status === statusFilter;
   });
-  return <div className="ws-live"><p className="ws-live-eyebrow">{mode === "admin" ? "ADMIN WORKSPACE" : "MY WORKSPACE"}</p><h1>{mode === "admin" ? "근태 정정 승인" : "내 근태 정정 신청"}</h1><p>{mode === "admin" ? "대상 근무일과 신청 전후 기록을 비교하고 처리 사유를 입력하세요." : "실제 기록과 다른 시각을 수정하거나 누락·중복 기록을 정정하세요. 원본은 보존합니다."}</p>
+  return <div className="ws-live"><h1>{mode === "admin" ? "근태 정정 승인" : "내 근태 정정 신청"}</h1><p>{mode === "admin" ? "대상 근무일과 신청 전후 기록을 비교하고 처리 사유를 입력하세요." : "실제 기록과 다른 시각을 수정하거나 누락·중복 기록을 정정하세요. 원본은 보존합니다."}</p>
     {mode === "employee" && returnTo && <Link href={safePersonalReturn(returnTo)}>이전 근태 조회로 돌아가기 →</Link>}
     {error && <StatusMessage tone="error" title="정정 처리 실패">{error}</StatusMessage>}{notice && <StatusMessage tone="success">{notice}</StatusMessage>}{!data && !error && <StatusMessage tone="loading">정정 정보를 불러오는 중입니다.</StatusMessage>}
     <section className="ws-live-card" aria-label="승인 알림"><h2>알림{data ? ` · 미읽음 ${data.unreadCount}건` : ""}</h2>

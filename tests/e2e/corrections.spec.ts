@@ -75,7 +75,7 @@ for (const width of [1440, 1024, 390, 320]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await dialog.getByRole("button", { name: "닫기", exact: true }).click();
     await expect(page.getByRole("region", { name: "정정 신청·처리" })).toContainText("퇴근 기록 확인");
-    await page.getByRole("button", { name: "상세 닫기 · 목록으로" }).click();
+    await page.getByRole("button", { name: "닫기" }).click();
     await expect(list).toContainText("2026-11-13");
     await expect(page.getByRole("combobox", { name: "직원", exact: true })).toHaveValue("employee");
   });

@@ -35,7 +35,7 @@ for (const width of [1440, 1024, 390, 320]) test(`${width}px 확정·정정·취
   await expect(dialog.getByLabel("정정 비교 결과")).toContainText("이번 차액: 100000원");
   await dialog.getByLabel("정정 사유", { exact: true }).fill("계약 기본급 변경");
   await dialog.getByRole("button", { name: "닫기", exact: true }).click();
-  await filters.getByRole("button", { name: "적용 조건 새로고침", exact: true }).click();
+  await filters.getByRole("button", { name: "새로고침", exact: true }).click();
   await expect(page.getByText("조회 중입니다.", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "선택 정산 별도 정정", exact: true }).click();
   await expect(dialog.getByLabel("정정 사유", { exact: true })).toHaveValue("계약 기본급 변경");
@@ -51,7 +51,7 @@ for (const width of [1440, 1024, 390, 320]) test(`${width}px 확정·정정·취
   await dialog.getByRole("button", { name: "닫기", exact: true }).click();
   await filters.getByLabel("이름·내용 검색").fill("검색어없음");
   await expect(detail.getByRole("region", { name: "계산 근거", exact: true })).toBeVisible();
-  await detail.getByRole("button", { name: "상세 닫기 · 목록으로", exact: true }).click();
+  await detail.getByRole("button", { name: "닫기", exact: true }).click();
   await expect(filters.getByLabel("이름·내용 검색")).toHaveValue("검색어없음");
   await expect(page.getByLabel("적용된 조회 조건")).toContainText("검색: employee");
   await expect(list.getByText("100000원", { exact: true })).toBeVisible();

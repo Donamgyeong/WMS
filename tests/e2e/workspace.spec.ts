@@ -195,5 +195,5 @@ test("이름 검색은 직원 목록에만 적용되고 주간 막대는 같은 
   await link.click();
   await expect(page.getByLabel("직원", { exact: true })).toHaveValue(href.searchParams.get("employeeId")!);
   await expect(page.getByLabel("시작일", { exact: true })).toHaveValue(href.searchParams.get("from")!);
-  await expect(page.getByLabel("종료일", { exact: true })).toHaveValue(href.searchParams.get("to")!);
+  await expect(page.getByLabel("종료일", { exact: true })).toHaveValue(new Date(Date.parse(href.searchParams.get("to")!) - 86400000).toISOString().slice(0, 10)); // 화면 종료일은 포함, URL은 종료일 제외
 });

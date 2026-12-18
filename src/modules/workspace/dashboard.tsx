@@ -5,6 +5,7 @@ import { duration, dateTime } from "@/modules/dashboard/domain";
 import type { Overview } from "./dashboard-types";
 import { TimeBars } from "./time-bars";
 import { nextDate } from "./management-ui";
+import { unresolvedHref } from "./dashboard-links";
 import { StatusMessage } from "./feedback";
 const states: Record<string, string> = { NOT_STARTED: "출근 기록 없음", WORKING: "근무 중", ON_BREAK: "휴게 중", FINISHED: "퇴근 완료" };
 export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
@@ -81,7 +82,7 @@ export function WorkspaceDashboard({ area }: { area: "team" | "admin" }) {
         <p>서울 시간 · 월~일 {data.from}~{data.to} · 휴게를 제외한 실제 시각 기준</p>
               <label>이름 검색<input type="search" aria-label="이름 검색" placeholder="이름 검색" value={search} onChange={e => setSearch(e.target.value)} /></label>
 {currentWeek && <label>목록 상태<select value={stateFilter} onChange={e => setStateFilter(e.target.value)}><option value="">상태 전체</option>{Object.entries(states).map(([v,label]) => <option key={v} value={v}>{label}</option>)}</select></label>}
-        <div className="ws-live-table ws-management-table ws-overview-list"><table><thead><tr><th>직원</th><th>부서</th>{currentWeek && <><th>현재 상태</th><th>오늘 실근로</th></>}<th>조회 주 실근로</th><th>확인 사항</th></tr></thead><tbody>{visible.map(e => <tr key={e.id}><th scope="row"><Link href={`/${area}/attendance?employeeId=${encodeURIComponent(e.id)}&from=${data.from}&to=${nextDate(data.to)}${currentWeek ? `&workDate=${data.today}` : ""}`}>{e.name} →</Link></th><td data-label="부서">{e.department}</td>{currentWeek && <><td data-label="현재 상태">{states[e.state]}{e.onLeave && " · 승인 휴가·반차"}</td><td data-label="오늘 실근로">{duration(e.todayMinutes)}</td></>}<td data-label="조회 주 실근로">{duration(e.weekMinutes)}{e.provisional && " (잠정)"}</td><td data-label="확인 사항">{currentWeek && e.missingDates.length ? `미종료 ${e.missingDates.length}건 · ` : ""}{e.unresolved ? "계산 미확정 항목 있음" : "—"}{e.weekMinutes > 3120 && " · 표시 범위 내 52시간 초과"}</td></tr>)}</tbody></table></div>
+        <div className="ws-live-table ws-management-table ws-overview-list"><table><thead><tr><th>직원</th><th>부서</th>{currentWeek && <><th>현재 상태</th><th>오늘 실근로</th></>}<th>조회 주 실근로</th><th>확인 사항</th></tr></thead><tbody>{visible.map(e => <tr key={e.id}><th scope="row"><Link href={`/${area}/attendance?employeeId=${encodeURIComponent(e.id)}&from=${data.from}&to=${nextDate(data.to)}${currentWeek ? `&workDate=${data.today}` : ""}`}>{e.name} →</Link></th><td data-label="부서">{e.department}</td>{currentWeek && <><td data-label="현재 상태">{states[e.state]}{e.onLeave && " · 승인 휴가·반차"}</td><td data-label="오늘 실근로">{duration(e.todayMinutes)}</td></>}<td data-label="조회 주 실근로">{duration(e.weekMinutes)}{e.provisional && " (잠정)"}</td><td data-label="확인 사항">{currentWeek && e.missingDates.length ? `미종료 ${e.missingDates.length}건 · ` : ""}{e.unresolvedDates.length ? <Link href={unresolvedHref(area, e.id, e.unresolvedDates, data)}>계산 미확정 {e.unresolvedDates.length}건 · {e.unresolvedDates.length === 1 ? `${e.unresolvedDates[0]} 확인 →` : "목록 확인 →"}</Link> : "—"}{e.weekMinutes > 3120 && " · 표시 범위 내 52시간 초과"}</td></tr>)}</tbody></table></div>
         {!visible.length && <StatusMessage tone="info">조회 결과가 없습니다.</StatusMessage>}
         <p>월~일은 화면 조회 범위입니다. 주 시작일·경보 정책은 미정이며 진행 중 근무는 잠정 집계합니다.</p>
       </section>

@@ -2,9 +2,9 @@ import { replayCorrections, type CorrectionChange } from "@/modules/attendance/c
 import { correctionRequests } from "@/db/schema";
 import { parseSettings } from "@/modules/policy/settings";
 import "server-only";
-import { and, asc, eq, gte, lt } from "drizzle-orm";
+import { and, asc, eq, gt, gte, isNull, lt, lte, or } from "drizzle-orm";
 import { getDb } from "@/db";
-import { attendanceEvents, attendanceCorrections, employeePolicyAssignments, workPolicies, holidayCalendars, holidays, workSchedules, leaveRecords, workSessions } from "@/db/schema";
+import { compensationContracts, attendanceEvents, attendanceCorrections, employeePolicyAssignments, workPolicies, holidayCalendars, holidays, workSchedules, leaveRecords, workSessions } from "@/db/schema";
 import { calculate, WorktimeError, weekStartOf, dayAfter, midnight, type DayContext } from "./engine";
 import { effectivePartialKind, leaveMinutesOf, partialLeaveKind, partialLeaveRules } from "@/modules/policy/leave";
 import { COMMON_CALENDAR_ID, commonDay, isStatutoryHoliday } from "@/modules/calendar/common";
@@ -69,5 +69,7 @@ export async function loadInput(tx: Tx, source: Source, asOf: Date, proposed?: {
   }
   // 주 40시간 초과 연장 판정 입력. 앞선 기록을 이미 계산해 넘긴 경우(재귀)에는 다시 조회하지 않는다.
   const weekPrior = priorRegularMinutes ?? await weekPriorRegularMinutes(tx, source, days[0]?.settings);
-  return { events, asOf: end, days, weekPriorRegularMinutes: weekPrior, evidence: { assignments, calendars, calendarHolidays, schedules, leaves, approvedRequests, originalEvents, corrections: corrections.filter(c => events.some(e => e.id === c.eventId)) } };
+  // 파트타임: 계약 주 소정근로시간을 주 연장 판정 기준으로 쓴다(문서 §6.2). 계약이 없거나 값이 없으면 법정 40시간.
+  const [contract] = await tx.select({ weeklyScheduledMinutes: compensationContracts.weeklyScheduledMinutes }).from(compensationContracts).where(and(eq(compensationContracts.employeeId, source.employeeId), lte(compensationContracts.effectiveFrom, source.workDate), or(isNull(compensationContracts.effectiveTo), gt(compensationContracts.effectiveTo, source.workDate))));
+  return { events, asOf: end, days, weekPriorRegularMinutes: weekPrior, weeklyLimitMinutes: contract?.weeklyScheduledMinutes ?? undefined, evidence: { assignments, calendars, calendarHolidays, schedules, leaves, approvedRequests, originalEvents, corrections: corrections.filter(c => events.some(e => e.id === c.eventId)) } };
 }

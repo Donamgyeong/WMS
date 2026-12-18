@@ -28,6 +28,7 @@ export const decimalSettings = {
   holidayMultiplier: "휴일 배율 (기본 1 포함, 빈칸 미정)",
   nightPremium: "비연장 야간 가산 배율 (빈칸 미정)",
   holidayPremium: "휴일근로 가산 비율 (예: 0.5 = 통상시급의 50% 추가, 0은 가산 없음, 빈칸 미정)",
+  minimumHourlyWage: "법정 최저시급 (원, 기본 시급 검증용, 빈칸 미정)",
   nightOvertimeAddition: "야간 연장 추가 가산 배율 (기본 0.5, 22시 이후 연장분에 통상시급 기준 추가, 빈칸 미정)",
 } as const;
 /** 값이 생략된 소수 설정의 기본값. 빈 문자열·null을 명시하면 미정이다. */
@@ -90,7 +91,7 @@ export function parseSettings(input: unknown): PolicySettings {
     const value = raw[key];
     if (value === undefined && key in decimalDefaults) { result[key] = decimalDefaults[key as keyof typeof decimalDefaults]; continue; }
     if (value == null || value === "") { result[key] = null; continue; }
-    if (typeof value !== "string" || value.length > 30 || !/^\d+(\.\d+)?$/.test(value) || Number(value) > 100 || (key === "holidayMultiplier" && Number(value) < 1)) throw new PolicySettingsError(`${label}을 확인하세요.`);
+    if (typeof value !== "string" || value.length > 30 || !/^\d+(\.\d+)?$/.test(value) || Number(value) > (key === "minimumHourlyWage" ? 1_000_000 : 100) || (key === "holidayMultiplier" && Number(value) < 1)) throw new PolicySettingsError(`${label}을 확인하세요.`);
     result[key] = value;
   }
   return result as PolicySettings;

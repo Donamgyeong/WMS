@@ -24,6 +24,8 @@ export type CalculationInput = {
    * undefined는 주 판정을 쓰지 않음, null은 주 시작일 미정으로 판정할 수 없음을 뜻한다.
    */
   weekPriorRegularMinutes?: number | null;
+  /** 주 연장 판정 기준(분). 파트타임은 계약 주 소정근로시간(§6.2). 생략하면 법정 2400분. */
+  weeklyLimitMinutes?: number;
 };
 export class WorktimeError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -91,7 +93,7 @@ export function calculate(input: CalculationInput) {
       const weekPrior = input.weekPriorRegularMinutes;
       const weeklyApplies = weekPrior !== undefined && context?.holiday === false;
       if (weeklyApplies && weekPrior === null) issues.push("WEEKLY_OVERTIME_BASIS_UNAVAILABLE");
-      const weeklyRemainingMs = weeklyApplies && weekPrior !== null ? (WEEKLY_LEGAL_MINUTES - weekPrior) * MINUTE - regularMs : null;
+      const weeklyRemainingMs = weeklyApplies && weekPrior !== null ? (Math.min(WEEKLY_LEGAL_MINUTES, input.weeklyLimitMinutes ?? WEEKLY_LEGAL_MINUTES) - weekPrior) * MINUTE - regularMs : null;
       const weeklyExceeded = weeklyRemainingMs !== null && weeklyRemainingMs <= 0;
       let overtime: boolean | null = null;
       if (threshold == null || !samePolicy) issues.push("POLICY_BOUNDARY_OR_MISSING");

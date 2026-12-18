@@ -8,7 +8,7 @@ export function CompensationEditor({ employees, onSaved, initialEmployeeId = "" 
   const [data, setData] = useState<CompensationData>();
   const [previousId, setPreviousId] = useState("");
   const [from, setFrom] = useState(""), [to, setTo] = useState("");
-  const [baseSalary, setBaseSalary] = useState(""), [overtimeRate, setOvertimeRate] = useState(""), [included, setIncluded] = useState("960");
+  const [baseSalary, setBaseSalary] = useState(""), [standardHours, setStandardHours] = useState("209"), [included, setIncluded] = useState("960"), [weekly, setWeekly] = useState("2400");
   const [reason, setReason] = useState("");
   const [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,17 +23,17 @@ export function CompensationEditor({ employees, onSaved, initialEmployeeId = "" 
   const rows = data?.contracts ?? [];
   const previous = rows.find(r => r.id === previousId);
   const affected = data?.periods.filter(p => from && p.to > from && (!to || p.from < to)) ?? [];
-  function reset() { setPreviousId(""); setFrom(""); setTo(""); setBaseSalary(""); setOvertimeRate(""); setIncluded("960"); setReason(""); setError(""); setNotice(""); }
+  function reset() { setPreviousId(""); setFrom(""); setTo(""); setBaseSalary(""); setStandardHours("209"); setIncluded("960"); setWeekly("2400"); setReason(""); setError(""); setNotice(""); }
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!data || inFlight.current) return;
     inFlight.current = true; setBusy(true); setError(""); setNotice("");
     try {
-      const response = await fetch(`/api/admin/payroll/employees/${encodeURIComponent(employeeId)}/compensation/contracts${previousId ? `/${encodeURIComponent(previousId)}/changes` : ""}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revision: data.revision, effectiveFrom: from, effectiveTo: to || null, reason, baseSalary, overtimeHourlyRate: overtimeRate, includedOvertimeMinutes: included }) });
+      const response = await fetch(`/api/admin/payroll/employees/${encodeURIComponent(employeeId)}/compensation/contracts${previousId ? `/${encodeURIComponent(previousId)}/changes` : ""}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revision: data.revision, effectiveFrom: from, effectiveTo: to || null, reason, baseSalary, standardHours, includedOvertimeMinutes: included, weeklyScheduledMinutes: weekly }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       setNotice("저장했습니다. 기존 이력과 확정 정산을 보존했습니다.");
-      setData(undefined); setReload(n => n + 1); setPreviousId(""); setFrom(""); setTo(""); setBaseSalary(""); setOvertimeRate(""); setIncluded("960"); setReason("");
+      setData(undefined); setReload(n => n + 1); setPreviousId(""); setFrom(""); setTo(""); setBaseSalary(""); setStandardHours("209"); setIncluded("960"); setWeekly("2400"); setReason("");
       await onSaved();
     } catch (e) { setError(e instanceof Error ? e.message : "저장에 실패했습니다."); }
     finally { inFlight.current = false; setBusy(false); }
@@ -46,15 +46,16 @@ export function CompensationEditor({ employees, onSaved, initialEmployeeId = "" 
         <form onSubmit={save}>
           <fieldset disabled={busy} className="ws-compensation-fields ws-config-fields">
             <label>대상 직원<select required value={employeeId} onChange={e => { setData(undefined); setEmployeeId(e.target.value); reset(); }}><option value="">직원 선택</option>{employees.map(p => <option key={p.id} value={p.id}>{p.name} · {p.department}</option>)}</select></label>
-            <label>계약 버전 대상<select disabled={!data} value={previousId} onChange={e => { const r = rows.find(r => r.id === e.target.value); setPreviousId(e.target.value); setTo(r?.effectiveTo ?? ""); setFrom(""); setBaseSalary(r?.baseSalary ?? ""); setOvertimeRate(r?.overtimeHourlyRate ?? ""); setIncluded(String(r?.includedOvertimeMinutes ?? 960)); setNotice(""); }}><option value="">신규 등록</option>{rows.map(r => <option key={r.id} value={r.id}>{r.effectiveFrom} ~ {r.effectiveTo ?? "무기한"} 새 버전</option>)}</select></label>
+            <label>계약 버전 대상<select disabled={!data} value={previousId} onChange={e => { const r = rows.find(r => r.id === e.target.value); setPreviousId(e.target.value); setTo(r?.effectiveTo ?? ""); setFrom(""); const w = r?.weeklyScheduledMinutes ?? 2400; setBaseSalary(r?.baseSalary ?? ""); setWeekly(String(w)); setStandardHours(r?.monthlyStandardHours ? String(Number((Number(r.monthlyStandardHours) * 2400 / w).toFixed(6))) : "209"); setIncluded(String(Math.round((r?.includedOvertimeMinutes ?? 960) * 2400 / w))); setNotice(""); }}><option value="">신규 등록</option>{rows.map(r => <option key={r.id} value={r.id}>{r.effectiveFrom} ~ {r.effectiveTo ?? "무기한"} 새 버전</option>)}</select></label>
             <label>적용 시작일<input required type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
             <label>적용 종료일 (제외)<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-            <label>월 기본급 (원)<input required inputMode="decimal" pattern="[0-9]+(\.[0-9]+)?" value={baseSalary} onChange={e => setBaseSalary(e.target.value)} /></label>
-            <label>기본급 포함 연장시간 (분/월)<input required inputMode="numeric" pattern="[0-9]+" value={included} onChange={e => setIncluded(e.target.value)} /></label>
-            <label>연장 시급 (원, 1.5배 포함 단가)<input required inputMode="decimal" pattern="[0-9]+(\.[0-9]+)?" value={overtimeRate} onChange={e => setOvertimeRate(e.target.value)} /></label>
-            <p>월 연장시간이 포함 시간을 넘으면 초과분에 연장 시급을 곱해 추가 지급합니다. 야간 연장은 정책의 추가 가산이 더해지며, 입사·퇴사·무급휴가·결근은 기본급을 일할 계산합니다.</p>
+            <label>월 고정급여 (원, 기본급 + 고정 연장근로수당)<input required inputMode="decimal" pattern="[0-9]+(\.[0-9]+)?" value={baseSalary} onChange={e => setBaseSalary(e.target.value)} /></label>
+            <label>월 통상임금 산정 기준시간 (시간, 주 5일 기준, 소정근로·주휴 포함)<input required inputMode="decimal" pattern="[0-9]+(\.[0-9]+)?" value={standardHours} onChange={e => setStandardHours(e.target.value)} /></label>
+            <label>고정 연장근로시간 (분/월, 주 5일 기준)<input required inputMode="numeric" pattern="[0-9]+" value={included} onChange={e => setIncluded(e.target.value)} /></label>
+            <label>주 소정근로시간 (분, 주 5일·40시간은 2400)<input required inputMode="numeric" pattern="[0-9]+" value={weekly} onChange={e => setWeekly(e.target.value)} /></label>
+            <p>기본 시급 = 월 고정급여 ÷ (기준시간 + 고정 연장시간 × 1.5), 연장 시급 = 기본 시급 × 1.5입니다. 월 고정급여는 기본급과 고정 연장근로수당의 합이며 연장이 고정 연장시간을 넘으면 초과분을 추가 지급합니다. 야간 연장은 정책의 추가 가산이 더해지고, 입사·퇴사·무급휴가·결근은 기본급을 일할 계산합니다. 파트타임은 주 소정근로시간 비율(예: 1440분 = 60%)로 기준시간·고정 연장시간을 환산해 저장합니다.</p>
             <label>등록·변경 사유<textarea required maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} /></label>
-            {from && <div className="ws-live-note"><p>저장 예정: {from} ~ {to || "무기한"} · 월 기본급 {baseSalary || "미입력"}원 · 포함 연장 {included || "미입력"}분 · 연장 시급 {overtimeRate || "미입력"}원</p>{previous && <p>기존 {previous.effectiveFrom} ~ {previous.effectiveTo ?? "무기한"} 이력의 종료일을 {from}로 변경합니다.</p>}<p>영향받는 저장 계산 {affected.length}건 (확정 {affected.filter(p => p.status === "FINALIZED").length}건). 계산 결과는 자동 갱신되지 않으며 별도 재계산·조정 검토가 필요합니다.</p></div>}
+            {from && <div className="ws-live-note"><p>저장 예정: {from} ~ {to || "무기한"} · 월 고정급여 {baseSalary || "미입력"}원 · 기준시간 {standardHours || "미입력"}시간 · 고정 연장 {included || "미입력"}분 · 주 소정 {weekly || "미입력"}분</p>{previous && <p>기존 {previous.effectiveFrom} ~ {previous.effectiveTo ?? "무기한"} 이력의 종료일을 {from}로 변경합니다.</p>}<p>영향받는 저장 계산 {affected.length}건 (확정 {affected.filter(p => p.status === "FINALIZED").length}건). 계산 결과는 자동 갱신되지 않으며 별도 재계산·조정 검토가 필요합니다.</p></div>}
             <p>종료일은 제외합니다. 계약 입력으로 정산이 확정되지 않습니다. 미확정 금액은 0원이 아닙니다.</p>
             <div className="ws-inline-actions"><button disabled={!data || busy} type="submit">{busy ? "저장 중…" : previousId ? "새 계약 버전 저장" : "계약 등록"}</button><button type="button" onClick={() => { setError(""); setData(undefined); setReload(n => n + 1); }}>최신 이력 다시 조회</button></div>
           </fieldset>

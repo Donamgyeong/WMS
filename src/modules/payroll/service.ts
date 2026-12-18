@@ -4,6 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 import * as s from "@/db/schema";
 import { authorize, type Principal } from "@/modules/identity/domain";
 import { CompensationError, decimal, planPeriod, required, validDate } from "./domain";
+import { scaleForSchedule } from "./schedule";
 type Db = ReturnType<typeof import("@/db").getDb>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 async function snapshot(tx: Tx, employeeId: string) {
@@ -32,10 +33,14 @@ export async function changeCompensation(db: Db, actor: Principal, employeeId: s
   const reason = required(b.reason, "변경 사유");
   const revision = required(b.revision, "조회 버전");
   const baseSalary = decimal(b.baseSalary, true);
-  const overtimeHourlyRate = decimal(b.overtimeHourlyRate, true);
-  const included = b.includedOvertimeMinutes === undefined || b.includedOvertimeMinutes === "" ? 960 : Number(b.includedOvertimeMinutes);
-  if (!Number.isInteger(included) || included < 0 || included > 44640) throw new CompensationError(400, "포함 연장시간(분)을 확인하세요.");
-  if (b.hourlyRate != null && b.hourlyRate !== "" || b.fixedOvertimeAllowance != null && b.fixedOvertimeAllowance !== "") throw new CompensationError(400, "계약은 기본급·포함 연장시간·연장 시급으로 등록합니다. 시급·고정수당은 사용하지 않습니다.");
+  // 문서 §3: 연장 시급은 입력하지 않고 월 고정급여·월 기준시간·고정 연장시간으로 파생한다.
+  if (b.overtimeHourlyRate != null && b.overtimeHourlyRate !== "") throw new CompensationError(400, "연장 시급은 입력하지 않습니다. 월 통상임금 산정 기준시간과 고정 연장시간으로 기본 시급을 산정합니다.");
+  const standardHours = decimal(b.standardHours, true);
+  const fixedMinutes = b.includedOvertimeMinutes === undefined || b.includedOvertimeMinutes === "" ? 960 : Number(b.includedOvertimeMinutes);
+  const weeklyMinutes = b.weeklyScheduledMinutes === undefined || b.weeklyScheduledMinutes === "" ? 2400 : Number(b.weeklyScheduledMinutes);
+  // 입력은 주 5일(주 40시간) 기준이며, 파트타임은 주 소정근로시간 비율로 환산해 저장한다.
+  const scaled = scaleForSchedule(standardHours, fixedMinutes, weeklyMinutes);
+  if (b.hourlyRate != null && b.hourlyRate !== "" || b.fixedOvertimeAllowance != null && b.fixedOvertimeAllowance !== "") throw new CompensationError(400, "시급·고정수당은 직접 입력하지 않습니다. 월 고정급여와 고정 연장시간으로 산정합니다.");
   return db.transaction(async tx => {
     await tx.select().from(s.employees).where(eq(s.employees.id, employeeId)).for("update");
     const data = await snapshot(tx, employeeId);
@@ -46,7 +51,7 @@ export async function changeCompensation(db: Db, actor: Principal, employeeId: s
     const table = s.compensationContracts;
     if (previous) await tx.update(table).set({ effectiveTo: from }).where(and(eq(table.id, previous.id), eq(table.employeeId, employeeId)));
     const base = { id, employeeId, effectiveFrom: from, effectiveTo: to };
-    const values = { ...base, baseSalary, overtimeHourlyRate, hourlyRate: null, includedOvertimeMinutes: included, fixedOvertimeAllowance: null, allocationPolicy: "UNDECIDED", allowanceComparisonPolicy: "UNDECIDED" };
+    const values = { ...base, baseSalary, overtimeHourlyRate: null, hourlyRate: null, monthlyStandardHours: scaled.standardHours, weeklyScheduledMinutes: weeklyMinutes, includedOvertimeMinutes: scaled.fixedOvertimeMinutes, fixedOvertimeAllowance: null, allocationPolicy: "UNDECIDED", allowanceComparisonPolicy: "UNDECIDED" };
     await tx.insert(s.compensationContracts).values(values);
     const affected = data.periods.filter(p => p.to > from && (!to || p.from < to));
     await tx.insert(s.auditLogs).values({ id: randomUUID(), actorId: actor.employeeId, action: `${kind}.${previous ? "change" : "create"}`, targetType: "COMPENSATION", targetId: employeeId, metadata: { reason, before: rows.find(r => r.id === previousId) ?? null, after: values, previousEffectiveTo: previous ? from : null, affected } });

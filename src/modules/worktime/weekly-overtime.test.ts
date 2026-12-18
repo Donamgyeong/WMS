@@ -54,3 +54,15 @@ describe("주 시작일 계산", () => {
     expect(aggregate(sessions, [{ key: "w", start: at("2026-11-09T00:00:00"), end: at("2026-11-16T00:00:00") }], "WORK_DATE")[0].exceedsWeeklyOvertimeLimit).toBeNull();
   });
 });
+
+describe("파트타임 주 소정근로시간 초과 (문서 §6.2)", () => {
+  const saturday = events(["CLOCK_IN", "2026-11-14T09:00:00"], ["CLOCK_OUT", "2026-11-14T12:00:00"]);
+  const run = (prior: number, weeklyLimitMinutes?: number) => calculate({ events: saturday, asOf: at("2027-01-02T12:00:00"), days: [day("2026-11-14")], nightEndHour: 6, weekPriorRegularMinutes: prior, weeklyLimitMinutes });
+  it("계약 주 소정근로시간(1440분)을 채우면 40시간 미만이어도 이후 근무는 연장이다", () => {
+    expect(run(1440, 1440).segments.every(s => s.isOvertime === true)).toBe(true);
+    expect(run(1440).segments.every(s => s.isOvertime === false)).toBe(true);
+  });
+  it("법정 40시간보다 큰 소정근로시간은 법정 한도로 제한한다", () => {
+    expect(run(2400, 3000).segments.every(s => s.isOvertime === true)).toBe(true);
+  });
+});

@@ -247,7 +247,7 @@ it("주 의무 근로시간 정책: 평일에 채우면 토요일 무기록은 �
   const totalShort = weekly.weeks.reduce((n, x) => n + x.shortfallMinutes, 0);
   expect(r.calculation.regularPay).toBe(String(Math.max(0, Math.round(3_000_000 - 100_000 * totalShort / 480))));
   // 주 시작일 정책이 비어 있으면 종전 결근 규칙으로 되돌리고 미확정으로 표시한다.
-  await set({ weeklyRequiredMinutes: 2400 });
+  await set({ weeklyRequiredMinutes: 2400, weekStartsOn: null });
   const undecided = await runPayroll(db, admin, "employee", "2026-11");
   expect(undecided.calculation.unresolvedReasons).toContain("WEEK_START_UNDECIDED");
   expect((undecided.result?.proration as { weekly?: unknown }).weekly).toBeUndefined();

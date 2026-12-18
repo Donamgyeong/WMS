@@ -62,3 +62,13 @@ it("정기 주휴 요일을 비우면 일요일 근무도 휴일근로가 아니
   expect(r.calculation.overtimeMinutes).toBe("1080");
   expect(r.calculation.payableOvertimeMinutes).toBe("120");
 });
+
+it("계약 주 소정근로시간(파트타임)을 넘는 근무는 40시간 미만이어도 연장으로 계산한다", async () => {
+  await scenario();
+  // 주 24시간(1440분) 계약: 기준시간 125.4, 고정 연장 576분.
+  await pool.query("UPDATE payroll.compensation_contracts SET monthly_standard_hours=125.4, included_overtime_minutes=576, weekly_scheduled_minutes=1440");
+  const r = await runPayroll(db, admin, "employee", "2026-11");
+  // 월~수 24시간을 채운 뒤 목(8h)·금(10h)·토(8h) 전부 연장, 일요일은 휴일근로.
+  expect(r.calculation.overtimeMinutes).toBe("1560"); expect(r.calculation.includedOvertimeMinutes).toBe("576"); expect(r.calculation.payableOvertimeMinutes).toBe("984");
+  expect(r.calculation.status).toBe("CALCULATED");
+});

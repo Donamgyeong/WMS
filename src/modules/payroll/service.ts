@@ -35,7 +35,8 @@ export async function changeCompensation(db: Db, actor: Principal, employeeId: s
   const baseSalary = decimal(b.baseSalary, true);
   // 문서 §3: 연장 시급은 입력하지 않고 월 고정급여·월 기준시간·고정 연장시간으로 파생한다.
   if (b.overtimeHourlyRate != null && b.overtimeHourlyRate !== "") throw new CompensationError(400, "연장 시급은 입력하지 않습니다. 월 통상임금 산정 기준시간과 고정 연장시간으로 기본 시급을 산정합니다.");
-  const standardHours = decimal(b.standardHours, true);
+  let standardHours: string;
+  try { standardHours = decimal(b.standardHours, true); } catch { throw new CompensationError(400, "월 통상임금 산정 기준시간(시간)은 0보다 큰 십진수로 입력하세요."); }
   const fixedMinutes = b.includedOvertimeMinutes === undefined || b.includedOvertimeMinutes === "" ? 960 : Number(b.includedOvertimeMinutes);
   const weeklyMinutes = b.weeklyScheduledMinutes === undefined || b.weeklyScheduledMinutes === "" ? 2400 : Number(b.weeklyScheduledMinutes);
   // 입력은 주 5일(주 40시간) 기준이며, 파트타임은 주 소정근로시간 비율로 환산해 저장한다.

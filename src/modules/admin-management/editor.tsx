@@ -60,7 +60,7 @@ export function ConfigurationEditor({ request, onSaved }: { request: Configurati
     const initial = request.employeeId ?? (request.action === "policy.assign" ? result.assignments.find(a => a.id === request.id)?.employeeId : undefined);
     setSelected(initial && result.people.some(p => p.active && p.id === initial && (request.action !== "department.assign" || p.departmentId !== request.departmentId)) ? [initial] : []);
     setSearch("");
-    setFields({ ...targetFields(result, request.action, request.id ?? ""), ...(request.employeeId ? { employeeId: request.employeeId } : {}), ...(request.workPolicyId ? { workPolicyId: request.workPolicyId } : {}) });
+    setFields({ ...targetFields(result, request.action, request.id ?? ""), ...(request.employeeId ? { employeeId: request.employeeId } : {}), ...(request.action === "employee.create" && request.departmentId ? { departmentId: request.departmentId } : {}), ...(request.workPolicyId ? { workPolicyId: request.workPolicyId } : {}) });
   }, [request]);
   useEffect(() => { void load().catch(e => setError(e.message)); }, [load]);
   const set = (key: string, value: string) => setFields(f => ({ ...f, [key]: value }));

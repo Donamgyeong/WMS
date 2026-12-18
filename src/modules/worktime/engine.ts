@@ -31,6 +31,13 @@ export class WorktimeError extends Error {
 export function midnight(day: string) { return new Date(`${day}T00:00:00+09:00`); }
 // Asia/Seoul has a fixed +09:00 offset for the supported contemporary attendance dates.
 export function dayAfter(day: string) { return workDate(new Date(midnight(day).getTime() + 86_400_000)); }
+const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
+/** 주 시작 요일로 거슬러 올라간 주의 첫 날. */
+export function weekStartOf(day: string, weekStartsOn: number) {
+  let d = day;
+  for (let back = (weekday(day) - weekStartsOn + 7) % 7; back > 0; back--) d = new Date(midnight(d).getTime() - 3_600_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
+  return d;
+}
 export function calculate(input: CalculationInput) {
   if (!Number.isFinite(input.asOf.getTime())) throw new WorktimeError(400, "잘못된 계산 기준 시각입니다.");
   if (input.nightEndHour !== undefined && (!Number.isInteger(input.nightEndHour) || input.nightEndHour < 0 || input.nightEndHour > 22)) throw new WorktimeError(400, "야간 종료 시각은 0~22 정수여야 합니다.");
@@ -147,6 +154,6 @@ export function aggregate(sessions: AggregateSession[], periods: Period[], basis
         session.calculation.unresolvedReasons.forEach(r => unresolved.add(r));
       }
     }
-    return { key: period.key, start: period.start, end: period.end, actualWorkMinutes: actualMs / MINUTE, overtimeMinutes: overtimeKnown ? overtimeMs / MINUTE : null, nightMinutes: nightKnown ? nightMs / MINUTE : null, holidayMinutes: holidayKnown ? holidayMs / MINUTE : null, exceeds52Hours: actualMs > 3120 * MINUTE, exceedsWeeklyOvertimeLimit: period.end.getTime() - period.start.getTime() === 7 * 86_400_000 && overtimeKnown && overtimeMs > WEEKLY_OVERTIME_LIMIT_MINUTES * MINUTE, sessionIds: selected, unresolvedReasons: [...unresolved].sort() };
+    return { key: period.key, start: period.start, end: period.end, actualWorkMinutes: actualMs / MINUTE, overtimeMinutes: overtimeKnown ? overtimeMs / MINUTE : null, nightMinutes: nightKnown ? nightMs / MINUTE : null, holidayMinutes: holidayKnown ? holidayMs / MINUTE : null, exceeds52Hours: actualMs > 3120 * MINUTE, exceedsWeeklyOvertimeLimit: period.end.getTime() - period.start.getTime() === 7 * 86_400_000 && (overtimeKnown ? overtimeMs > WEEKLY_OVERTIME_LIMIT_MINUTES * MINUTE : null), sessionIds: selected, unresolvedReasons: [...unresolved].sort() };
   });
 }

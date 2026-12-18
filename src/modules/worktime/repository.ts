@@ -5,19 +5,12 @@ import "server-only";
 import { and, asc, eq, gte, lt } from "drizzle-orm";
 import { getDb } from "@/db";
 import { attendanceEvents, attendanceCorrections, employeePolicyAssignments, workPolicies, holidayCalendars, holidays, workSchedules, leaveRecords, workSessions } from "@/db/schema";
-import { calculate, dayAfter, midnight, type DayContext } from "./engine";
+import { calculate, WorktimeError, weekStartOf, dayAfter, midnight, type DayContext } from "./engine";
 import { effectivePartialKind, leaveMinutesOf, partialLeaveKind, partialLeaveRules } from "@/modules/policy/leave";
 import { COMMON_CALENDAR_ID, commonDay, isStatutoryHoliday } from "@/modules/calendar/common";
 export type Db = ReturnType<typeof getDb>;
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Source = Pick<typeof workSessions.$inferSelect, "id" | "employeeId" | "workDate" | "clockOutAt">;
-const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
-/** 주 시작 요일로 거슬러 올라간 주의 첫 날. */
-function weekStartOf(day: string, weekStartsOn: number) {
-  let d = day;
-  for (let back = (weekday(day) - weekStartsOn + 7) % 7; back > 0; back--) d = new Date(midnight(d).getTime() - 3_600_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
-  return d;
-}
 // 종료된 근무의 소정 근로 분은 같은 트랜잭션 안에서 변하지 않으므로 재사용한다.
 const regularCache = new WeakMap<object, Map<string, number>>();
 /** 같은 주 앞선 근무일의 휴일이 아닌 소정(연장 아닌) 근로 분 합계. 판정 기준을 만들 수 없으면 null. */
@@ -31,14 +24,17 @@ async function weekPriorRegularMinutes(tx: Tx, source: Source, settings: { weekS
   let accumulated = 0;
   for (const prior of priors) {
     const key = `${prior.id}:${accumulated}`;
-    let minutes = prior.clockOutAt ? cache.get(key) : undefined;
+    // 종료되지 않았거나 구분이 미확정인 앞선 기록은 주 누적을 확정할 수 없으므로 판정 불가(null)로 올린다.
+    if (!prior.clockOutAt) return null;
+    let minutes = cache.get(key);
     if (minutes === undefined) {
       try {
-        const end = prior.clockOutAt ?? new Date();
-        const input = await loadInput(tx, prior, end, undefined, accumulated);
-        minutes = calculate(input).segments.filter(x => x.isOvertime === false && x.isHolidayWork === false).reduce((sum, x) => sum + x.durationMinutes, 0);
-      } catch { return null; }
-      if (prior.clockOutAt) cache.set(key, minutes);
+        const input = await loadInput(tx, prior, prior.clockOutAt, undefined, accumulated);
+        const segments = calculate(input).segments;
+        if (segments.some(x => x.isOvertime === null || x.isHolidayWork === null)) return null;
+        minutes = segments.filter(x => x.isOvertime === false && x.isHolidayWork === false).reduce((sum, x) => sum + x.durationMinutes, 0);
+      } catch (error) { if (error instanceof WorktimeError) return null; throw error; }
+      cache.set(key, minutes);
     }
     accumulated += minutes;
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aggregate, calculate, type DayContext } from "./engine";
+import { aggregate, calculate, weekStartOf, type DayContext } from "./engine";
 import type { Event } from "@/modules/attendance/domain";
 
 const at = (s: string) => new Date(`${s}+09:00`);
@@ -43,4 +43,14 @@ it("7일 집계에서만 주 연장 12시간 초과를 표시한다", () => {
   const week = { key: "w", start: at("2026-11-09T00:00:00"), end: at("2026-11-16T00:00:00") };
   expect(aggregate(sessions, [week], "WORK_DATE")[0].exceedsWeeklyOvertimeLimit).toBe(true);
   expect(aggregate(sessions, [{ ...week, end: at("2026-12-09T00:00:00") }], "WORK_DATE")[0].exceedsWeeklyOvertimeLimit).toBe(false);
+});
+
+describe("주 시작일 계산", () => {
+  // 2026-11-14 토, 2026-11-15 일, 2026-11-09 월
+  it.each<[string, number, string]>([["2026-11-14", 1, "2026-11-09"], ["2026-11-15", 1, "2026-11-09"], ["2026-11-09", 1, "2026-11-09"], ["2026-11-14", 0, "2026-11-08"], ["2026-11-14", 6, "2026-11-14"], ["2026-11-01", 1, "2026-10-26"]])("%s 주 시작 요일 %i는 %s", (date, startsOn, expected) => expect(weekStartOf(date, startsOn)).toBe(expected));
+  it("미확정 연장이 있으면 주 연장 한도 초과 여부는 null이다", () => {
+    const seg = { startedAt: at("2026-11-10T09:00:00"), endedAt: at("2026-11-10T10:00:00"), durationMinutes: 60, isOvertime: null, isNight: false, isHolidayWork: false, unresolvedReasons: [] as string[] };
+    const sessions = [{ id: "s", workDate: "2026-11-10", calculationVersion: 1, calculation: { unresolvedReasons: [], segments: [seg] } as unknown as ReturnType<typeof calculate> }];
+    expect(aggregate(sessions, [{ key: "w", start: at("2026-11-09T00:00:00"), end: at("2026-11-16T00:00:00") }], "WORK_DATE")[0].exceedsWeeklyOvertimeLimit).toBeNull();
+  });
 });
